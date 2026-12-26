@@ -1,0 +1,139 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>/*STYLE*//*PAGE_STYLE*/</style></head>
+<body><main>
+  <div class="stage example" id="stage">
+    <header>
+      <div>
+        <div class="needs-picture"><div class="ol-segments" role="group" aria-label="View"><button type="button" class="on" data-view="wall">On the wall</button><button type="button" data-view="picture">Your picture</button><button type="button" data-view="difference">Difference</button></div></div>
+        <div class="soft" id="view_note" style="margin-top:6px"></div>
+      </div>
+      <div class="fit needs-picture">
+        <b id="fit_score">-</b> <span class="soft">fit</span>
+        <strong id="fit_word"></strong>
+        <div class="soft" id="fit_note" title="The overlap of the shadow with your picture, divided by both together, inside the lit area and without the lamp's own disc.">Our own simulation; not yet measured on a real wall.</div>
+      </div>
+    </header>
+    <div class="wall-box" id="wall_box">
+      <canvas id="wall" width="1000" height="1000" aria-label="The wall with the lamp on it"></canvas>
+      <div id="split" class="needs-picture" role="slider" tabindex="0" aria-label="Compare your picture with the wall" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span>&#8596;</span></div>
+      <div id="busy" hidden></div>
+    </div>
+    <footer class="needs-picture">
+      <div class="place-row"><button type="button" class="ol-button quiet" id="auto_place">Find a dark spot for the lamp</button><span class="soft"><span id="lamp_mm"></span><br>Drag the wall to slide the picture under the lamp.</span></div>
+      <dl class="facts">
+        <div><dt>Shadow width</dt><dd id="shadow_width">-</dd></div>
+        <div><dt>Lamp width</dt><dd id="lamp_width">-</dd></div>
+        <div><dt>Outline</dt><dd id="edge_length">-</dd></div>
+        <div><dt>Room</dt><dd id="edge_light">-</dd></div>
+      </dl>
+      <span id="reach" hidden></span>
+    </footer>
+  </div>
+
+  <div class="steps">
+    <div><h1>Shadow Lamp</h1><div class="ol-muted">A palm-sized printed lamp that throws your picture across the wall.</div></div>
+
+    <section id="step_picture">
+      <h2><span class="n">1</span>Picture</h2>
+      <div class="drop"><label class="ol-button" for="file" tabindex="0">Choose a picture</label><span class="ol-muted">or drop it anywhere here, or paste it with Ctrl+V. PNG, JPG or SVG.</span></div>
+      <input type="file" id="file" accept="image/*,.svg" hidden>
+      <h3>Or start from one of these</h3>
+      <div id="samples" role="group" aria-label="Samples"><button type="button" id="sample" data-sample="figure"><img alt="">Cat, moon</button><button type="button" data-sample="cat"><img alt="">Cat</button><button type="button" data-sample="tree"><img alt="">Tree</button><button type="button" data-sample="moon"><img alt="">Moon</button><button type="button" data-sample="bird"><img alt="">Bird</button><button type="button" data-sample="house"><img alt="">House</button><button type="button" data-sample="rocket"><img alt="">Rocket</button></div>
+      <div id="picture_notes" class="ol-muted" style="margin-top:8px"></div>
+      <div id="warnings"></div>
+      <div id="picture_settings" hidden style="margin-top:8px">
+        <div class="ol-slider-row"><label for="cutoff">What counts as dark</label><input class="ol-slider" type="range" id="cutoff" min="0.05" max="0.95" step="0.01" value="0.5"><label class="check"><input type="checkbox" id="auto_cutoff" checked>Auto</label></div>
+        <label class="check"><input type="checkbox" id="invert">Swap light and shadow</label>
+      </div>
+      <div class="ol-field" id="library" hidden style="margin-top:12px"><span>Saved lamps</span><div class="row"><div class="ol-input ol-select" style="flex:1 1 200px"><select id="saved" aria-label="Saved lamps"></select></div><button type="button" class="ol-button quiet" id="open_saved">Open</button><button type="button" class="ol-button quiet" id="delete_saved">Delete</button></div></div>
+      <details id="tips" style="margin-top:10px"><summary>Which pictures make a good lamp?</summary>
+        <div class="tips">
+          <div><svg viewBox="0 0 60 60"><path d="M12 54V30L30 12l18 18v24H36V40H24v14z" fill="#111"/></svg><b>Good:</b> one bold shape</div>
+          <div><svg viewBox="0 0 60 60"><path d="M4 52h52v-5H33V34q14 0 14-12T30 10 13 22t14 12v13H4z" fill="#111"/></svg><b>Good:</b> parts joined together</div>
+          <div><svg viewBox="0 0 60 60" fill="none" stroke="#111" stroke-width=".7"><path d="M12 54V30L30 12l18 18v24zM20 54V38h9v16M35 38h8v8h-8zM39 38v8M35 42h8"/></svg><b>Poor:</b> hairlines, they blur away</div>
+          <div><svg viewBox="0 0 60 60"><text x="30" y="27" font-size="7" text-anchor="middle" fill="#111">Happy</text><text x="30" y="37" font-size="7" text-anchor="middle" fill="#111">birthday</text></svg><b>Poor:</b> small letters</div>
+        </div>
+        <div class="ol-muted">Dark parts become shadow, light parts become light. No picture yet? Give this to an image generator and change the subject:</div>
+        <div class="prompt" id="prompt_text">Solid black silhouette of a fox under a tree on a plain white background, one connected shape, thick bold forms, no thin lines, no text, no gray, no gradients, square picture.</div>
+        <button type="button" class="ol-button quiet" id="copy_prompt">Copy the text</button>
+      </details>
+    </section>
+
+    <section class="intro" id="intro">
+      <h2>How it works</h2>
+      <svg viewBox="0 0 560 190" role="img" aria-label="Side view: light leaves the cap through the panels and lands far out on the wall">
+        <rect width="560" height="190" rx="6" fill="#1a1715"/>
+        <path d="M280 62L34 160H232L262 122V104zM280 62L526 160H328L298 122V104z" fill="#ffd79a" opacity=".34"/>
+        <path d="M280 62L118 160H172z M280 62L442 160H376z" fill="#1a1715"/>
+        <rect x="20" y="160" width="520" height="8" fill="#cbbfae"/><path d="M118 160H172M376 160H442" stroke="#1a1715" stroke-width="8" transform="translate(0 4)"/>
+        <rect x="222" y="150" width="116" height="10" rx="2" fill="#6d665f"/><path d="M230 150V60M330 150V60" stroke="#8b837a" stroke-width="5" stroke-dasharray="16 9"/><rect x="222" y="46" width="116" height="14" rx="3" fill="#6d665f"/><circle cx="280" cy="62" r="6" fill="#ffe9c4"/>
+        <g fill="#efe6d8" font-size="12"><text x="280" y="36" text-anchor="middle">LED in the cap</text><text x="350" y="100">Panels with holes, around the light</text><text x="145" y="184" text-anchor="middle">shadow</text><text x="409" y="184" text-anchor="middle">shadow</text><text x="280" y="184" text-anchor="middle">wall</text></g>
+      </svg>
+      <ol><li>Pick a picture and see what the wall will show.</li><li>Print three flat parts in black. No supports.</li><li>Fold the strip around Bambu Lab's LED Lamp Kit 001, hang it with two screws and dim the room.</li></ol>
+    </section>
+
+    <section id="step_place" hidden>
+      <h2><span class="n">2</span>Size and best setup</h2>
+      <div class="ol-field size-row"><span>Shadow width on the wall</span>
+        <div class="row"><input class="ol-input" type="number" id="width" min="1" step="1" value="50" aria-label="Shadow width"><select class="ol-input" id="unit" aria-label="Unit"><option value="cm">cm</option><option value="in">in</option></select>
+          <div class="ol-segments" role="group" aria-label="Presets" id="presets"><button type="button" data-cm="35">35 cm</button><button type="button" class="on" data-cm="50">50 cm</button><button type="button" data-cm="65">65 cm</button></div></div>
+      </div>
+      <div class="ol-muted" id="size_note"></div>
+      <div class="row" style="margin-top:12px"><button type="button" class="ol-button" id="auto">Auto setup</button><span class="ol-muted" id="auto_note" style="flex:1 1 220px">Tries lamp positions, light distances and all four shapes on your picture and keeps the best. Takes about half a minute.</span></div>
+      <ul id="auto_changes" style="margin-top:8px"></ul>
+      <div id="edge_advice" class="ol-muted"></div>
+    </section>
+
+    <section id="step_shape" hidden>
+      <h2><span class="n">3</span>Lamp</h2>
+      <div id="shapes" role="group" aria-label="Shape"><button type="button" class="shape-card" data-shape="square"><canvas width="200" height="200"></canvas><b>Square</b><span>4 panels</span></button><button type="button" class="shape-card" data-shape="hexagon"><canvas width="200" height="200"></canvas><b>Hexagon</b><span>6 panels</span></button><button type="button" class="shape-card on" data-shape="octagon"><canvas width="200" height="200"></canvas><b>Octagon</b><span>8 panels</span></button><button type="button" class="shape-card" data-shape="round"><canvas width="200" height="200"></canvas><b>Round</b><span>24 panels</span></button></div>
+      <div class="row" style="margin-top:8px"><span class="ol-muted" id="gallery_note"></span></div>
+      <details style="margin-top:10px"><summary>Edge of the light, distance and window</summary>
+        <div class="ol-field"><span>Edge of the light</span><div class="ol-segments" role="group" aria-label="Edge of the light"><button type="button" class="on" data-frame="circle">Circle</button><button type="button" data-frame="rectangle">Picture's rectangle</button></div></div>
+        <div class="pair">
+          <div><div class="ol-field"><span>Light distance from the wall</span><div class="ol-segments" role="group" aria-label="Light distance"><button type="button" class="on" data-height="60">60 mm</button><button type="button" data-height="30">30 mm</button></div></div><div class="ol-muted">60 mm lights the wall more evenly and fits better. 30 mm makes a flatter lamp.</div></div>
+          <div><div class="ol-field"><span>Window in front of the LED</span><div class="ol-segments" role="group" aria-label="Window"><button type="button" class="on" data-window="8">8 mm</button><button type="button" data-window="5">5 mm</button></div></div><div class="ol-muted">5 mm gives sharper shadows with about 40 percent of the light.</div></div>
+        </div>
+      </details>
+    </section>
+
+    <section id="step_check" hidden>
+      <h2><span class="n">4</span>Check</h2>
+      <div id="check_summary"></div>
+      <div id="page_checks"></div>
+      <div id="checks"></div>
+      <canvas id="part" width="1100" height="130"></canvas>
+      <div class="ol-muted">Your panels laid flat, as they print. Light parts are holes where the light gets out; gray lines are the folds.</div>
+    </section>
+
+    <section id="step_print" hidden>
+      <h2><span class="n">5</span>Print</h2>
+      <div class="print-row">
+        <canvas id="plate" width="420" height="420"></canvas>
+        <div>
+          <div id="plate_note" style="margin-bottom:10px"></div>
+          <div class="ol-field"><label for="filament">Filament</label><div class="ol-input ol-select"><i id="swatch"></i><select id="filament"></select></div></div>
+          <div class="ol-muted" id="filament_note"></div>
+          <div class="ol-muted" style="margin-top:8px">The assembly guide has a picture for every step after the print. Print it or keep it as PDF.</div>
+        </div>
+      </div>
+      <div id="next" hidden><b>What happens next</b><ol style="margin-top:6px"><li>Slice in Prepare and print. No supports, no brim.</li><li>Open the assembly guide: fold, screw to the wall, drop in the light.</li><li>Switch the lamp on and the room light off.</li></ol></div>
+      <h3>You also need</h3>
+      <ul><li>Bambu Lab LED Lamp Kit 001: the round light, 59 mm across, with its cable</li><li>A 5 V USB charger</li><li>Two screws with heads 5 to 7.5 mm wide</li></ul>
+      <h3>Keep this lamp for later</h3>
+      <div class="row"><input class="ol-input" id="lamp_name" maxlength="60" placeholder="Name, for example Hall" aria-label="Lamp name" style="flex:1 1 180px"><button type="button" class="ol-button quiet" id="save_lamp" disabled>Save this lamp</button></div>
+      <div class="ol-muted" id="save_note">Kept on this computer only. Nothing you do here is uploaded.</div>
+      <details style="margin-top:12px"><summary>Print a test lamp instead</summary>
+        <div class="row" style="align-items:flex-start"><button type="button" class="ol-button quiet" id="test_lamp">Test lamp</button><span class="ol-muted" style="flex:1 1 260px">Lines and arcs of known widths. Held against the wall view, it shows how far this simulation holds with your printer, light and wall.</span></div>
+        <div class="ol-muted" id="nozzle_note"></div>
+      </details>
+    </section>
+    <div id="bar" hidden>
+      <div class="row"><button type="button" id="bar_check" title="Show where"></button><button type="button" class="ol-button quiet" id="guide_button" disabled>Assembly guide</button><button type="button" class="ol-button" id="add" disabled>Add to plate</button></div>
+      <div id="status" class="ol-muted" role="status"></div>
+    </div>
+  </div>
+</main>
+<div id="drop_hint" hidden>Drop the picture to use it</div>
+<div id="guide" hidden><div class="bar"><button type="button" class="ol-button" id="guide_print">Print or save as PDF</button><button type="button" class="ol-button quiet" id="guide_close">Close</button></div><div id="guide_body"></div></div>
+<script>/*SCRIPT*/</script></body></html>

@@ -1,0 +1,15 @@
+[project]
+name = "shadow-lamp"
+version = "0.16.2"
+description = "Turns a picture (PNG, JPG or SVG) into a folding wall lamp (square, hexagon, octagon or round) that throws it onto the wall, with a fit score, checks and any shadow width."
+requires-python = ">=3.12"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "OrcaSlicer Plugin Factory" }]
+dependencies = ["numpy>=2.1,<3", "manifold3d>=3.5,<4"]
+
+[tool.orcaslicer]
+package = "shadow_lamp"
+
+[tool.setuptools.package-data]
+shadow_lamp = ["*.svg", "samples/*", "page/*"]

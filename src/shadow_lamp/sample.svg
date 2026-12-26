@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
+  <!-- Shadow Lamp sample: a cat on a crescent moon under a few stars. Drawn for this plugin. -->
+  <rect width="800" height="800" fill="#ffffff"/>
+  <g fill="#111111">
+    <path fill-rule="evenodd" d="M400 760a330 330 0 1 1 0-660a330 330 0 1 1 0 660zM440 700a280 280 0 1 0 0-560a280 280 0 1 0 0 560z"/>
+    <ellipse cx="300" cy="455" rx="95" ry="120"/>
+    <circle cx="300" cy="300" r="62"/>
+    <path d="M250 268l-10-78l55 50zM350 268l10-78l-55 50z"/>
+    <path d="M370 520c70 20 120 -10 140 -70c10 -30 40 -30 40 0c-10 90 -90 130 -185 110z"/>
+    <path d="M600 150l14 30l33 4l-24 23l6 33l-29-16l-29 16l6-33l-24-23l33-4z"/>
+    <path d="M680 330l9 19l21 3l-15 14l4 21l-19-10l-19 10l4-21l-15-14l21-3z"/>
+    <path d="M560 300l7 14l15 2l-11 10l3 15l-14-7l-14 7l3-15l-11-10l15-2z"/>
+  </g>
+</svg>
