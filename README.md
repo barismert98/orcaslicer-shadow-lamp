@@ -12,6 +12,8 @@ Pick **Box** to build a rectangular lamp instead: four separate walls stand in a
 4. Review thin lines and disconnected pieces. Apply the suggested fixes and check the updated preview.
 5. Pick a filament, select **Add to plate**, and slice the parts. Open **Assembly guide** for folding and mounting instructions.
 
+See [How to Use](docs/HOW_TO_USE.md) for a step-by-step guide, settings reference, and troubleshooting.
+
 ### Settings and modes
 
 - **Shape** — Square, hexagon, octagon, round, or box. Check how the panels fit your bed.
