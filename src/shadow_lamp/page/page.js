@@ -7,6 +7,7 @@ var PLACED_ASK_MS = 1500, PLACED_ASKS = 120;      // three minutes for OrcaSlice
 var QUESTION_HELP = "A lamp fills the whole plate and other parts are on it, so OrcaSlicer may ask how to open the lamp. Choose Open as project: the lamp takes their place, and OrcaSlicer offers to save unsaved work first. Import geometry only leaves them under the lamp.";
 var STACKED_HELP = "The lamp is on the plate, but the parts that were there before are still there and may sit under it. Do not slice yet: delete the parts you do not want, or move one set to another plate.";
 var UNSEEN_HELP = "Sent to OrcaSlicer, which does not say what is on the plate. Please look at the plate yourself: the base, the cap and the strip should be there before you slice.";
+var adding = null;                                // what the last Add sent, in the words its confirmation needs
 var placing = null, placedTimer = 0;              // the lamp that was sent and has not reached the plate yet
 var SAMPLE = "/*SAMPLE*/", SAMPLES = /*SAMPLES*/, TEST_LAMP = "/*TEST_LAMP*/", TEST_WIDTHS = [4, 8, 16, 32], TEST_SPAN = 1000;
 var EXAMPLE = /*EXAMPLE*/;                       // the simulated wall of the first sample, for the empty tab
@@ -25,10 +26,13 @@ var EXAMPLE_NOTE = "An example: the first sample as the simulation shows it on a
 var DARK_BACKGROUND_NOTE = "Your picture has a dark background, so light and shadow are swapped: its light part becomes the shadow. Untick the box below to undo that.";
 var JOB_TEXT = { preview: "Working out the shadow...", auto: "Trying positions, distances and shapes...", guide: "Drawing the assembly guide...", add: "Building the parts..." };
 var SHAPE_NAMES = { square: "Square", hexagon: "Hexagon", octagon: "Octagon", round: "Round" };
-var state = { widthCm: 50, unit: "cm", lightHeight: 60, windowMm: 8, shape: "octagon", frame: "circle", offset: null, nozzle: 0.4, fixes: {}, view: "wall", highlight: null, split: 0 };
+var state = { widthCm: 50, unit: "cm", lightHeight: 60, windowMm: 8, shape: "octagon", frame: "circle", offset: null, nozzle: 0.4, fixes: {}, view: "wall", highlight: null, split: 0,
+  box: { width_mm: BOX_SHORT_MM, height_mm: BOX_LONG_MM, depth_mm: 65, wall_cm: 70, baffle: false } };
 var lastSample = null, sentSample = null, shownSample = null, picture = null, pictureId = 0, sentPictureId = 0, preview = null, codes = null, light = null, wallCache = null, gallery = null, comparing = null;
 var limits = null;                                 // the widths this lamp can have, from the last preview that worked
 var widthProblem = "";                             // why the width in the box cannot be built; Add to plate stays shut meanwhile
+var sentKey = "", sentBox = false, shownKey = "";  // the settings of the running job, and those of the preview on screen
+var statusStays = false;                           // the next preview must not wipe the reason why nothing was added
 var waiting = false, pending = false, job = null, queued = null, timer = null, compareTimer = null, thingsToLook = 0, drag = null, svgText = null, filamentChosen = false;
 
 // ---- Messages to the reader
@@ -44,7 +48,7 @@ function inUnit(cm) { return state.unit === "in" ? fmt(cm / CM_PER_INCH, 1) + " 
 function showSteps() {
   ["step_place", "step_shape", "step_check", "step_print", "picture_settings", "bar"].forEach(function (id) { el(id).hidden = false; });
   el("intro").hidden = true; el("next").hidden = true;
-  if (el("stage").classList.contains("example")) { el("stage").classList.remove("example"); el("view_note").innerHTML = VIEW_NOTES[state.view]; }
+  if (el("stage").classList.contains("example")) { el("stage").classList.remove("example"); el("view_note").innerHTML = viewNote(); }
 }
 
 // ---- Bringing a picture in
@@ -72,8 +76,12 @@ function looksLikePhoto(gray) {
   bins.sort(function (a, b) { return b - a; });
   return 1 - bins.slice(0, FLAT_TONES).reduce(function (sum, n) { return sum + n; }, 0) / gray.length > PHOTO_SHARE;
 }
-// Whatever the shape cards show belongs to the picture before this one.
-function usePicture(next) { picture = next; pictureId++; gallery = null; plainCards(); }
+// Whatever the shape cards show belongs to the picture before this one. Box sides nobody typed turn with the picture.
+function usePicture(next) {
+  var automatic = sidesFollowPicture();
+  picture = next; pictureId++; gallery = null; plainCards();
+  if (automatic) setBox(automaticSides(next));
+}
 // The browser draws any format it knows; only a gray and an alpha grid leave the page.
 // `offset` pins the lamp in the new picture (mm from its middle); without it the build picks a dark spot.
 function loadImage(src, aspect, offset) {
@@ -141,32 +149,63 @@ function message(cmd) {
     threshold: el("auto_cutoff").checked ? null : Number(el("cutoff").value), invert: el("invert").checked,
     offset: state.offset, filament: Number(el("filament").value || 1)
   };
-  Object.keys(state.fixes).forEach(function (k) { m[k] = state.fixes[k]; });
+  if (isBox()) m.box = Object.assign({}, state.box);
+  else Object.keys(state.fixes).forEach(function (k) { m[k] = state.fixes[k]; });
   return m;
 }
+// Two messages with the same key ask for the same lamp. The picture's number stands for its long grids.
+function keyWithout(names) {
+  var m = message("key"); ["cmd", "gray", "alpha", "filament"].concat(names).forEach(function (k) { delete m[k]; });
+  return pictureId + JSON.stringify(m);
+}
+function currentKey() { return keyWithout([]); }
+function previewIsCurrent() { return !!preview && (!isBox() || shownKey === currentKey()); }
+// A box answer that comes after a change, or after a switch between the box and the kit lamps, is for a lamp nobody sees any more.
+function outdated() { return (sentBox || isBox()) && sentKey !== currentKey(); }
+function jobText(name) { return isBox() && name === "preview" ? BOX_CHECKING : JOB_TEXT[name] || ""; }
 var JOBS = {
   preview: function () { sentSample = lastSample; sentPictureId = pictureId; send(message("preview")); },
   gallery: function () { comparing = { shape: missingShapes()[0], gallery: gallery }; send(Object.assign(message("gallery"), { only: comparing.shape })); },
   auto: function () { el("auto").disabled = true; el("auto").textContent = "Trying settings..."; send(message("auto")); },
   guide: function () { el("guide_button").disabled = true; send(message("guide")); },
-  add: function () { el("add").disabled = true; status(JOB_TEXT.add); send(message("add")); }
+  add: function () {
+    el("add").disabled = true; status(JOB_TEXT.add); adding = isBox() ? chosenPlate() : { done: "Added to the plate: the base, the cap and " + stripWords() + "." };
+    send(isBox() ? Object.assign(message("add"), { batch_id: adding.id, revision: adding.revision }) : message("add"));
+  }
 };
-function allowAdd() { el("add").disabled = !preview || !!widthProblem; el("add").title = widthProblem; }
-function dropAdd() { status("Nothing was added. " + widthProblem, true); allowAdd(); }
+function stripWords() { var pieces = preview.print.pieces.length; return pieces === 1 ? "the folding strip" : "the strip in " + pieces + " pieces"; }
+function runJob(name) { sentKey = currentKey(); sentBox = isBox(); JOBS[name](); }
+function canStart(name) {
+  if (name === "gallery") return !isBox() && !!gallery;   // without one, another picture came in meanwhile
+  if (name === "auto") return !isBox();
+  if (name === "preview") return true;
+  if (isBox()) return previewIsCurrent() && !boxProblem && preview.print.fits;
+  return name === "guide" || !widthProblem;
+}
+function addProblem() { return !isBox() ? widthProblem : boxProblem || (previewIsCurrent() && !preview.print.fits ? preview.print.message : ""); }
+function allowAdd() {
+  el("add").disabled = !preview || !canStart("add"); el("add").title = addProblem();
+  if (isBox() || !preview) el("guide_button").disabled = !preview || !canStart("guide");
+}
+function drop(name) {
+  if (name === "add") status("Nothing was added. " + (addProblem() || BOX_CHANGED), true);
+  if (name === "auto") autoDone();
+  allowAdd();
+}
 function start(name) {
-  if (name === "add" && widthProblem) { dropAdd(); return; }
-  waiting = true; job = name; busy(JOB_TEXT[name] || ""); JOBS[name]();
+  if (!canStart(name)) { drop(name); return; }
+  waiting = true; job = name; busy(jobText(name)); runJob(name);
 }
 function request() {
   if (!picture) return;
-  if (waiting) { pending = true; busy(JOB_TEXT.preview); return; }
+  if (isBox()) showWaiting();
+  if (waiting) { pending = true; busy(jobText("preview")); return; }
   pending = false; start("preview");
 }
-function changed() { clearTimeout(timer); clearTimeout(compareTimer); timer = setTimeout(request, DEBOUNCE_MS); }
+function changed() { clearTimeout(timer); clearTimeout(compareTimer); if (isBox()) showWaiting(); timer = setTimeout(request, DEBOUNCE_MS); }
 function sendAgain() {
-  if (job === "add" && widthProblem) { dropAdd(); answered(); }
-  else if (job === "gallery" && !gallery) answered();   // another picture came in meanwhile
-  else if (job) JOBS[job]();
+  if (!job) return;
+  if (canStart(job)) runJob(job); else { drop(job); answered(); }
 }
 function ask(name) {
   if (!picture) return;
@@ -209,7 +248,7 @@ function drawWall(p) {
   drawWidth(ctx, inUnit(p.size.circle_cm), p.size.circle_cm * 5 * s, c, Math.min(size - 20, c + low * s + 32));
   drawRings(ctx, highlightItems().map(function (it) { return [c + it.wall[0] * s, c - it.wall[1] * s]; }), RING_PX);
 }
-function redraw() { if (!preview) return; drawWall(preview); drawPart(el("part"), preview.part_view, highlightItems()); }
+function redraw() { if (!preview) return; (isBox() ? drawBox : drawWall)(preview); drawPart(el("part"), preview.part_view, highlightItems()); }
 function drawExample() {
   var img = new Image();
   img.onload = function () {
@@ -240,7 +279,7 @@ el("split").addEventListener("keydown", function (e) {
 
 // Drag the picture under the lamp: the lamp and the lit area stay, the picture's dark parts move.
 el("wall").addEventListener("pointerdown", function (e) {
-  if (!preview) return;
+  if (!preview || isBox()) return;                 // a box always hangs at the picture's middle
   drag = { x: e.clientX, y: e.clientY, center: preview.center.slice(), layer: layerOf("drag"), moved: false, ratio: el("wall").width / el("wall").getBoundingClientRect().width };
   el("wall").setPointerCapture(e.pointerId); el("wall").classList.add("dragging");
 });
@@ -307,7 +346,8 @@ function darkShare() {
 // What the page can judge from numbers it already has; the three checks of the panels come from Python.
 function pageChecks(p) {
   var list = [];
-  if (state.photo) list.push({ id: "photo", title: "This looks like a photo", status: "warn", text: "A lamp knows only light and dark, so shades and faces are lost. Trust your eyes on the wall view, not the score. A silhouette of the same subject works far better.", ask: { label: "How to get one", job: "tips" } });
+  if (state.photo) list.push({ id: "photo", title: "This looks like a photo", status: "warn", text: "A lamp knows only light and dark, so shades and faces are lost. Trust your eyes on the wall view" + (isBox() ? "" : ", not the score") + ". A silhouette of the same subject works far better.", ask: { label: "How to get one", job: "tips" } });
+  if (isBox()) return list.concat(p.picture_checks, boxPlateCheck(p.print));
   p.picture_checks.forEach(function (c) {
     // The test lamp's place is fixed on purpose. A button only where it can help.
     if (c.id === "covered" && state.testLamp) return;
@@ -408,23 +448,20 @@ function readWidth() {
 // A preset that does not fit changes nothing: the box keeps what it shows.
 function pickPreset(cm) { var fault = widthFault(cm); if (fault) showSizeNote(fault); else takeWidth(cm); }
 el("width").addEventListener("change", readWidth);
-el("unit").addEventListener("change", function () { state.unit = el("unit").value; syncSizeInput(); if (preview) { showNumbers(preview); redraw(); } });
+el("unit").addEventListener("change", function () { state.unit = el("unit").value; syncSizeInput(); if (preview && !isBox()) { showNumbers(preview); redraw(); } });
 all("[data-cm]").forEach(function (b) { b.addEventListener("click", function () { pickPreset(Number(b.dataset.cm)); }); });
 
 function markOn(attr, value) { all("[data-" + attr + "]").forEach(function (b) { b.classList.toggle("on", b.dataset[attr] === String(value)); }); }
 function segment(attr, apply) { all("[data-" + attr + "]").forEach(function (b) { b.addEventListener("click", function () { markOn(attr, b.dataset[attr]); apply(b.dataset[attr]); }); }); }
 segment("height", function (v) { state.lightHeight = Number(v); changed(); });
 segment("window", function (v) { state.windowMm = Number(v); changed(); });
-segment("shape", function (v) { state.shape = v; changed(); });
+segment("shape", function (v) { setShape(v); changed(); });
 segment("frame", function (v) { state.frame = v; changed(); });
-segment("view", function (v) { state.view = v; el("view_note").innerHTML = VIEW_NOTES[v]; el("split").hidden = v !== "wall"; redraw(); });
+segment("view", setView);
 
 // ---- The four shapes: the simulated wall of each, for exactly the settings on screen. They are worked out one by one
 // while the page is idle, so a change never waits for more than one of them.
-function settingsKey() {
-  var m = message("gallery"); ["cmd", "gray", "alpha", "shape", "filament"].forEach(function (k) { delete m[k]; });
-  return pictureId + JSON.stringify(m);
-}
+function settingsKey() { return keyWithout(["shape"]); }
 function card(shape) { return document.querySelector("[data-shape=" + shape + "]"); }
 function paintCard(shape, glow, words) {
   var ctx = card(shape).querySelector("canvas").getContext("2d"), size = ctx.canvas.width;
@@ -440,10 +477,10 @@ function glowOf(source, base64) { return { bytes: bytesOf(base64), cells: source
 function missingShapes() { return Object.keys(SHAPE_NAMES).filter(function (shape) { return !gallery.shapes[shape]; }); }
 function compareLater(delay) { clearTimeout(compareTimer); compareTimer = setTimeout(compareNext, delay); }
 function compareNext() {
-  if (waiting || pending || queued || !gallery || gallery.key !== settingsKey() || !missingShapes().length) return;
+  if (isBox() || waiting || pending || queued || !gallery || gallery.key !== settingsKey() || !missingShapes().length) return;
   start("gallery");
 }
-function keepShape(shape, found) { if (comparing.gallery === gallery) { gallery.shapes[shape] = found; paintShapes(); } }
+function keepShape(shape, found) { if (comparing.gallery === gallery) { gallery.shapes[shape] = found; if (!isBox()) paintShapes(); } }
 function bestShape() {
   var percent = function (shape) { var g = gallery.shapes[shape]; return g && g.usable ? Math.round(g.score * 100) : -1; };
   return Object.keys(SHAPE_NAMES).reduce(function (best, shape) { return percent(shape) > percent(best) ? shape : best; }, state.shape);
@@ -475,22 +512,24 @@ function syncCards(p) {
 // Saved lamps: the picture's grid and every setting that changes the lamp.
 function currentSettings() {
   var m = message("preview"), keep = {};
-  ["circle_cm", "window_mm", "light_height_mm", "shape", "frame", "threshold", "invert", "offset", "bar_mm", "min_line_mm", "drop_faint"].forEach(function (k) { if (m[k] !== undefined) keep[k] = m[k]; });
+  ["circle_cm", "window_mm", "light_height_mm", "shape", "frame", "threshold", "invert", "offset", "bar_mm", "min_line_mm", "drop_faint", "box"].forEach(function (k) { if (m[k] !== undefined) keep[k] = m[k]; });
   keep.unit = state.unit; keep.test_lamp = !!state.testLamp; keep.test_lamp_moved = !!state.testLampMoved; return keep;
 }
 function showLamps(list) {
   el("library").hidden = !list.length; el("saved").innerHTML = "";
-  list.forEach(function (lamp) { var o = document.createElement("option"); o.value = lamp.id; o.textContent = lamp.name + " (" + SHAPE_NAMES[lamp.shape || "octagon"] + ", " + new Date(lamp.saved * 1000).toLocaleDateString() + ")"; el("saved").appendChild(o); });
+  list.forEach(function (lamp) { var o = document.createElement("option"); o.value = lamp.id; o.textContent = lamp.name + " (" + (lamp.shape === BOX_SHAPE ? BOX_NAME : SHAPE_NAMES[lamp.shape || "octagon"]) + ", " + new Date(lamp.saved * 1000).toLocaleDateString() + ")"; el("saved").appendChild(o); });
 }
 function restoreLamp(lamp) {
   var set = lamp.settings;
   el("auto_changes").innerHTML = "";      // the list belonged to the picture before this one
   usePicture(lamp.picture); state.photo = !picture.alpha && looksLikePhoto(bytesOf(picture.gray)); state.testLamp = !!set.test_lamp; state.testLampMoved = !!set.test_lamp_moved;
   state.widthCm = set.circle_cm; state.unit = set.unit || "cm"; el("unit").value = state.unit;
-  state.windowMm = set.window_mm; state.lightHeight = set.light_height_mm; state.shape = set.shape; state.frame = set.frame; state.offset = set.offset;
+  state.windowMm = set.window_mm; state.lightHeight = set.light_height_mm; state.frame = set.frame; state.offset = set.offset;
+  if (set.box) setBox(set.box);
+  setShape(set.shape);
   state.fixes = {}; ["bar_mm", "min_line_mm", "drop_faint"].forEach(function (k) { if (set[k] !== undefined && set[k] !== null && set[k] !== false) state.fixes[k] = set[k]; });
   el("auto_cutoff").checked = set.threshold === null; if (set.threshold !== null) el("cutoff").value = set.threshold; el("invert").checked = !!set.invert;
-  markOn("window", set.window_mm); markOn("height", set.light_height_mm); markOn("shape", set.shape); markOn("frame", set.frame);
+  markOn("window", set.window_mm); markOn("height", set.light_height_mm); markOn("frame", set.frame);
   el("lamp_name").value = lamp.name; el("picture_notes").textContent = "Opened " + lamp.name + "." + (state.testLamp ? " " + testLampNote() : "");
   syncTestLamp();
   markSample(null); showSteps();
@@ -504,29 +543,31 @@ function describeChange(c) {
 }
 function applyAuto(m) {
   var set = m.set;
-  state.shape = set.shape; state.lightHeight = set.light_height_mm; state.offset = set.offset;
+  setShape(set.shape); state.lightHeight = set.light_height_mm; state.offset = set.offset;
   ["bar_mm", "min_line_mm", "drop_faint"].forEach(function (k) { if (set[k] !== null && set[k] !== false) state.fixes[k] = set[k]; });
-  markOn("shape", set.shape); markOn("height", set.light_height_mm);
+  markOn("height", set.light_height_mm);
   var list = el("auto_changes"); list.innerHTML = "";
   if (!m.changes.length) { var none = document.createElement("li"); none.textContent = "Nothing to change: no tried setting raised the fit."; list.appendChild(none); }
   m.changes.forEach(function (c) { var li = document.createElement("li"); li.textContent = describeChange(c); list.appendChild(li); });
-  el("auto").disabled = !!state.testLamp; el("auto").textContent = "Auto setup";
+  autoDone();
 }
+function autoDone() { el("auto").textContent = "Auto setup"; syncTestLamp(); }
 
 // ---- The test lamp is a fixed reference: its lamp stays at the picture's middle, so nothing may move it for you
 var AUTO_NOTE = el("auto_note").textContent, TEST_LAMP_OFF = "Off for the test lamp: it is a fixed reference, with the lamp at the picture's middle.";
 function syncTestLamp() {
-  el("auto_place").disabled = !!state.testLamp; el("auto").disabled = !!state.testLamp;
-  el("auto_place").title = state.testLamp ? TEST_LAMP_OFF : ""; el("auto_note").textContent = state.testLamp ? TEST_LAMP_OFF : AUTO_NOTE;
+  el("auto_place").disabled = !!state.testLamp; el("auto").disabled = isBox() || !!state.testLamp;
+  el("auto_place").title = state.testLamp ? TEST_LAMP_OFF : ""; el("auto_note").textContent = isBox() ? BOX_AUTO_OFF : state.testLamp ? TEST_LAMP_OFF : AUTO_NOTE;
 }
 // Its lines are fixed shares of the shadow width, so their wall widths follow the size.
 function testLampNote() {
+  if (isBox()) return BOX_TEST_NOTE;
   var mm = TEST_WIDTHS.map(function (w) { return fmt(w * state.widthCm * 10 / TEST_SPAN, 1); }).join(", ");
   if (state.testLampMoved) return "Moved off the middle: this is no longer the standard test lamp, so the wall will not match the description below. Load the Test lamp again to put the lamp back at the middle.";
   return "Test lamp: print it, light it in a dark room and compare the wall with the Wall view. Upper left, lines running outward; upper right, arcs running around the lamp: " + mm + " mm wide at this shadow width. Lower left, a straight edge for sharpness; lower right, floating dots held by bars. The narrowest of each you can still see on the wall shows how far the simulation holds for your printer, light and wall.";
 }
 var TEST_LAMP_OFFSET = [0, 0];  // the pattern is drawn around the picture's middle
-el("test_lamp").addEventListener("click", function () { startPicture("test"); el("picture_notes").textContent = testLampNote(); loadImage(TEST_LAMP, 1, TEST_LAMP_OFFSET); });
+el("test_lamp").addEventListener("click", function () { if (isBox()) setShape("octagon"); startPicture("test"); el("picture_notes").textContent = testLampNote(); loadImage(TEST_LAMP, 1, TEST_LAMP_OFFSET); });
 el("cutoff").addEventListener("input", function () { el("auto_cutoff").checked = false; changed(); });
 ["auto_cutoff", "invert"].forEach(function (id) { el(id).addEventListener("change", changed); });
 el("guide_print").addEventListener("click", function () { window.print(); });
@@ -536,28 +577,35 @@ document.addEventListener("keydown", function (e) { if (e.key === "Escape") show
 
 // ---- Answers
 function showPreview(m) {
-  preview = m.preview; limits = preview.size; codes = bytesOf(preview.fit.codes); wallCache = { fields: null, layers: {} }; shownSample = sentSample; state.offset = state.offset && preview.center;
+  preview = m.preview; shownKey = sentKey;
+  if (isBox()) showBoxPreview(); else showKitPreview();
+  showChecks(preview); showWarnings(m.warnings); redraw();
+  if (!placing && !statusStays) { status(""); el("next").hidden = true; }
+  statusStays = false;
+  ["guide_button", "save_lamp"].forEach(function (id) { el(id).disabled = false; });
+  allowAdd(); if (!isBox() && widthProblem) readWidth();     // the new settings may allow the width in the box
+}
+function showKitPreview() {
+  limits = preview.size; codes = bytesOf(preview.fit.codes); wallCache = { fields: null, layers: {} }; shownSample = sentSample; state.offset = state.offset && preview.center;
   light = { bytes: bytesOf(preview.fit.light), cells: preview.fit.cells, half_mm: preview.fit.half_mm, base_radius: preview.base_radius, led_height: preview.led_height };
   if (state.testLamp) el("picture_notes").textContent = testLampNote();
-  showNumbers(preview); showChecks(preview); showWarnings(m.warnings); syncCards(preview); redraw();
+  showNumbers(preview); syncCards(preview);
   drawPlate(el("plate").getContext("2d"), preview.print); el("plate_note").textContent = plateText(preview.print);
-  if (!placing) { status(""); el("next").hidden = true; }
-  ["guide_button", "save_lamp"].forEach(function (id) { el(id).disabled = false; });
-  allowAdd(); if (widthProblem) readWidth();     // the new settings may allow the width in the box
 }
 // The file is only sent: OrcaSlicer loads it, or first asks how to open it, so "on the plate" waits for the parts.
 function showAdded(m) {
   showWarnings(m.warnings); el("next").hidden = true;
-  if (m.plate !== "sent") { status("Saved to " + m.path + ". Open it with File > Import."); return; }
-  var pieces = preview.print.pieces.length, strip = pieces === 1 ? "the folding strip" : "the strip in " + pieces + " pieces";
-  placing = { done: "Added to the plate: the base, the cap and " + strip + ".", asksLeft: PLACED_ASKS };
-  status(m.plate_in_use ? "Sent to OrcaSlicer. " + QUESTION_HELP : "Sent to OrcaSlicer, waiting for the parts...");
+  if (m.plate !== "sent") { status("Saved to " + m.path + ". Open it with File > Import" + (adding.box ? " on an empty plate, then choose the next plate in step 5." : ".")); return; }
+  placing = Object.assign({ asksLeft: PLACED_ASKS }, adding);
+  status(m.plate_in_use ? "Sent to OrcaSlicer. " + (placing.box ? BOX_QUESTION_HELP : QUESTION_HELP) : "Sent to OrcaSlicer, waiting for the parts...");
   askPlaced();
 }
 function askPlaced() { clearTimeout(placedTimer); placedTimer = setTimeout(function () { send({ cmd: "placed" }); }, PLACED_ASK_MS); }
 function showPlaced(m) {
   if (!placing) return;
-  if (m.arrived === null) { placing = null; status(UNSEEN_HELP); return; }
+  var sent = placing;
+  if (m.arrived === null) { placing = null; status(sent.box ? boxUnseenHelp(sent) : UNSEEN_HELP); return; }
+  if (m.arrived && sent.box) { placing = null; boxPlateArrived(sent, m.stacked); return; }
   if (m.arrived) {
     status(m.stacked ? STACKED_HELP : placing.done, m.stacked); el("next").hidden = m.stacked; placing = null;
     if (!m.stacked) el("next").scrollIntoView({ block: "center", behavior: "smooth" });
@@ -565,32 +613,40 @@ function showPlaced(m) {
   }
   placing.asksLeft -= 1;
   if (placing.asksLeft > 0) { askPlaced(); return; }
-  placing = null; status("The lamp's parts did not show up on the plate. Look there first; if they are missing, press Add to plate to try again.", true);
+  placing = null; status(sent.box ? boxMissingHelp(sent) : "The lamp's parts did not show up on the plate. Look there first; if they are missing, press Add to plate to try again.", true);
 }
 function showError(m) {
+  if (m.cmd === job && m.cmd !== "add" && outdated()) { dropAnswer(); return; }
   if (m.cmd === "svg" || m.cmd === "preview") showWarnings([m.message], true); else status(m.message, true);
-  if (m.cmd === "preview") { queued = null; limits = null; if (preview) showChecks(preview); }
+  if (m.cmd === "preview") { queued = null; if (isBox()) showBoxFailed(); else { limits = null; if (preview) showChecks(preview); } }
+  if (m.cmd === "add" && isBox()) { statusStays = true; pending = true; }   // the printer may have changed: work the plates out again
   if (m.cmd === "gallery") { keepShape(comparing.shape, { score: null, glow: null, usable: false, words: "could not be tried" }); answered(); return; }
-  if (m.cmd === "auto") { el("auto").disabled = false; el("auto").textContent = "Auto setup"; el("auto_note").textContent = m.message; }
+  if (m.cmd === "auto") { autoDone(); el("auto_note").textContent = m.message; }
   if (m.cmd === "guide") el("guide_button").disabled = false;
   allowAdd();
   if (m.cmd === job) answered();
+}
+/** Ends a job whose answer is for other settings than the ones on screen. */
+function dropAnswer() {
+  if (job === "auto") autoDone();
+  allowAdd(); answered();
 }
 window.orca.onMessage(function (m) {
   if (m.type === "init") {
     fillFilaments(m.filaments); state.nozzle = m.nozzle_mm; showLamps(m.lamps || []);
     el("nozzle_note").textContent = "Nozzle " + m.nozzle_mm + " mm, from the printer profile. Thin lines are judged against two of its lines.";
   } else if (m.type === "svg") { el("picture_notes").textContent = m.notes.join(" "); loadImage(svgDataUrl(svgText), m.aspect);
+  } else if (["preview", "auto", "guide"].indexOf(m.type) >= 0 && outdated()) { dropAnswer();
   } else if (m.type === "preview") { if (sentPictureId === pictureId) showPreview(m); answered(); // an answer for the picture before this one is dropped
   } else if (m.type === "lamps") { showLamps(m.lamps); el("save_note").textContent = m.lamps.length ? "Saved. Open it again from step 1." : "Kept on this computer only.";
   } else if (m.type === "lamp") { restoreLamp(m.lamp);
   } else if (m.type === "auto") { applyAuto(m); pending = true; answered();
-  } else if (m.type === "guide") { el("guide_body").innerHTML = m.html; showGuide(true); el("guide").scrollTop = 0; el("guide_button").disabled = false; answered();
+  } else if (m.type === "guide") { el("guide_body").innerHTML = m.html; showGuide(true); el("guide").scrollTop = 0; el("guide_button").disabled = false; allowAdd(); answered();
   } else if (m.type === "gallery") { showGallery(m.shapes); answered();
   } else if (m.type === "busy") { setTimeout(sendAgain, DEBOUNCE_MS);
   } else if (m.type === "added") { allowAdd(); showAdded(m); answered();
   } else if (m.type === "placed") { showPlaced(m);
   } else if (m.type === "error") showError(m);
 });
-syncSizeInput(); plainCards(); drawExample();
+wireBox(); syncSizeInput(); plainCards(); drawExample();
 send({ cmd: "init" });

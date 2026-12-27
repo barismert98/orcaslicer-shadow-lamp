@@ -3,11 +3,16 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import math
 from collections import namedtuple
 
 import numpy as np
 from manifold3d import Manifold
 
+from .box import (
+    BACK_THICKNESS, BOX_SHAPE, EMITTER_MM, PART_NAMES, WALL_IDS, BoxOptions, box_checks, box_options_from, box_sections, box_solids,
+    crop_pixel_mm, flat_view, make_box, shadow_loops,
+)
 from .checks import wall_checks
 from .fit import fit_report
 from .image import darkness_field, gaussian_blur
@@ -51,7 +56,9 @@ COVERED = "About {share:.0%} of the picture's outline is hidden by the lamp's bo
 COVERED_WAY_OUT = "In a wider shadow the lamp hides less."
 COVERED_CROP = "No spot keeps the whole picture in the light: with the lamp moved aside, about {share:.0%} of its dark parts stay outside."
 BAD_SIZE = "The picture data did not arrive complete. Pick the image again."
+NOT_A_NUMBER = "One of the settings is not a number. Set the shadow cutoff again."
 OUT_OF_SIZE = "The shadow can be between {low} and {high} cm wide with the light {height:g} mm from the wall."
+HANDLE_SHADOW = "The LED handle can cast an extra shadow below the box."
 LOOSE_PIECES = "{count} of the strip would come off when printed or folded. See Floating parts in the checks."
 
 
@@ -76,6 +83,7 @@ class Request:
     shape: str = DEFAULT_LAMP
     frame: str = "circle"
     pieces: int = 1  # the strip is cut at corners into this many, for plates it does not fit in one
+    box: BoxOptions | None = None  # set exactly when shape is BOX_SHAPE; the kit lamps' settings then mean nothing
 
     @property
     def frame_radius(self) -> float:
@@ -83,6 +91,7 @@ class Request:
 
     @property
     def lamp(self) -> Lamp:
+        """The kit lamp's shape; a box has none."""
         return LAMPS[self.shape]
 
     @property
@@ -108,7 +117,12 @@ class Built:
 
 
 def _optional_float(value):
-    return None if value in (None, "", "auto") else float(value)
+    if value in (None, "", "auto"):
+        return None
+    number = float(value)
+    if not math.isfinite(number):  # it would pass every comparison and blank the picture
+        raise ValueError(NOT_A_NUMBER)
+    return number
 
 
 def _within(value: float, limits: tuple, name: str) -> float:
@@ -132,6 +146,17 @@ def request_from(data: dict, decode=bytes) -> Request:
     alpha = decode(data["alpha"]) if data.get("alpha") else None
     if len(gray) != width * height or (alpha is not None and len(alpha) != width * height):
         raise ValueError(BAD_SIZE)
+    shared = dict(
+        width_px=width, height_px=height, gray=gray, alpha=alpha,
+        threshold=_optional_float(data.get("threshold")), invert=bool(data.get("invert")),
+        nozzle_mm=_within(float(data.get("nozzle_mm") or DEFAULT_NOZZLE_MM), NOZZLE_RANGE_MM, "nozzle"),
+    )
+    if data.get("shape") == BOX_SHAPE:  # before the kit's own settings: a stale one must not refuse a box
+        return Request(**shared, shape=BOX_SHAPE, box=box_options_from(data.get("box"), landscape=width > height))
+    return _kit_request(data, shared)
+
+
+def _kit_request(data: dict, shared: dict) -> Request:
     offset = data.get("offset")
     window_mm = _choice(int(data.get("window_mm") or DEFAULT_KIT_WINDOW_MM), KIT_WINDOWS_MM, "Unknown window size: {value} mm")
     light_height = _choice(float(data.get("light_height_mm") or DEFAULT_LIGHT_HEIGHT), LIGHT_HEIGHTS, "Unknown light height: {value:g} mm")
@@ -143,11 +168,9 @@ def request_from(data: dict, decode=bytes) -> Request:
         raise ValueError(OUT_OF_SIZE.format(low=low, high=high, height=light_height))
     min_line = _optional_float(data.get("min_line_mm"))
     return Request(
-        width_px=width, height_px=height, gray=gray, alpha=alpha,
-        threshold=_optional_float(data.get("threshold")), invert=bool(data.get("invert")),
+        **shared,
         offset=None if offset is None else (float(offset[0]), float(offset[1])), circle_cm=circle_cm,
         window_mm=window_mm, light_height=light_height,
-        nozzle_mm=_within(float(data.get("nozzle_mm") or DEFAULT_NOZZLE_MM), NOZZLE_RANGE_MM, "nozzle"),
         bar_mm=None if _optional_float(data.get("bar_mm")) is None else _within(float(data["bar_mm"]), BAR_RANGE_MM, "bar width"),
         min_line_mm=None if min_line is None else _within(min_line, (0.4, 2.0), "thickest line"),
         drop_faint=bool(data.get("drop_faint")), shape=shape, frame=frame,
@@ -352,8 +375,32 @@ def _picture_checks(request: Request) -> list:
     return [{"id": "resolution", "title": "Small picture", "status": "warn", "text": LOW_RESOLUTION}]
 
 
+def build_box(request: Request, with_parts: bool = True) -> Built:
+    """The rectangular box: four separate walls, a back panel, the LED handle and, if wanted, its baffle."""
+    darkness, level = _fields(request)
+    box = make_box(request.box)
+    pixel_mm = crop_pixel_mm(box, request.width_px, request.height_px)
+    smooth = gaussian_blur(darkness, SMOOTHING_MM / pixel_mm)
+    # The frame reaches the outer edge of the last pixels, half a pixel past their centers, where the sampler reads light.
+    bordered = np.pad(smooth, 1, mode="edge")
+    sections = box_sections(box, sampler(bordered, pixel_mm, (0.0, 0.0)), level)
+    preview = {
+        "shape": BOX_SHAPE, "frame_half": [round(v, 2) for v in box.frame_half], "box_half": [round(v, 2) for v in box.back_half],
+        "picture_size": [round(request.width_px * pixel_mm, 1), round(request.height_px * pixel_mm, 1)],
+        "box": dataclasses.asdict(request.box), "led_height": round(box.led_height, 1),
+        "led_from_back": round(box.led_height - BACK_THICKNESS, 1), "penumbra_mm": round(EMITTER_MM * (box.magnification - 1), 1),
+        "loops": shadow_loops(box, sections), "part_view": flat_view(box, sections), "note": HANDLE_SHADOW,
+        "picture_checks": _picture_checks(request), "checks": box_checks(sections, request.nozzle_mm),
+    }
+    solids = box_solids(box, sections, request.box.baffle) if with_parts else {}
+    parts = [Part(PART_NAMES[name], to_mesh(solid), PANEL_SETTINGS if name in WALL_IDS else SOLID) for name, solid in solids.items()]
+    return Built(parts=parts, preview=preview, warnings=[])
+
+
 def build(request: Request, with_parts: bool = True) -> Built:
     """`with_parts=False` skips the solids: the preview needs only the outlines."""
+    if request.box is not None:
+        return build_box(request, with_parts)
     darkness, level = _fields(request)
     frame_radius = request.frame_radius
     size_mm = picture_size(request.width_px, request.height_px, frame_radius)
@@ -383,7 +430,12 @@ def build(request: Request, with_parts: bool = True) -> Built:
 
 
 def gallery(request: Request, only: str | None = None) -> list:
-    """Every shape's fit, or that of `only` one, for this picture and these settings, with its strip's size on the plate."""
+    """Every shape's fit, or that of `only` one, for this picture and these settings, with its strip's size on the plate.
+
+    A box has another light, so it is never scored against the kit lamps.
+    """
+    if request.box is not None:
+        return []
     found = []
     for name, lamp in LAMPS.items():
         if only not in (None, name):

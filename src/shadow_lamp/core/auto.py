@@ -16,6 +16,7 @@ from .size import size_limits_cm
 
 MIN_GAIN = 0.01  # a smaller rise shows as the same percentage, so it is no reason to change what the user chose
 SHAPE_NAMES = {"square": "Square", "hexagon": "Hexagon", "octagon": "Octagon", "round": "Round"}
+BOX_HAS_NO_AUTO = "The LED stays centered. Adjust the box dimensions or shadow size."
 
 
 def _percent(score: float) -> str:
@@ -111,6 +112,8 @@ def _fixes(best: tuple, changes: list) -> tuple:
 
 def auto_setup(request: Request, bed_fits=lambda shape: True) -> tuple:
     """(better request, changes); each change is {what, from, to, why}, plus fix when a check's fix was applied. `bed_fits(shape)` says if every part fits."""
+    if request.box is not None:
+        raise ValueError(BOX_HAS_NO_AUTO)
     best = (request, build(request, with_parts=False).preview)
     changes: list = []
     best = _place(best, changes)

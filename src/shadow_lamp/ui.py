@@ -31,7 +31,7 @@ def _packaged_svg(*parts: str) -> str:
 
 def page_html() -> str:
     samples = {name: _packaged_svg("samples", f"{name}.svg") for name in SAMPLE_NAMES}
-    script = ((_page_file("draw.js") + _page_file("page.js"))
+    script = ((_page_file("draw.js") + "\n" + _page_file("box.js") + _page_file("page.js"))
               .replace("/*EXAMPLE*/", _page_file("example.json"))
               .replace("/*SAMPLE*/", _packaged_svg("sample.svg"))
               .replace("/*TEST_LAMP*/", _svg_data_url(test_lamp_svg().encode("utf-8")))

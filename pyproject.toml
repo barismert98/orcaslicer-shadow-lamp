@@ -1,7 +1,7 @@
 [project]
 name = "shadow-lamp"
-version = "0.16.2"
-description = "Turns a picture (PNG, JPG or SVG) into a folding wall lamp (square, hexagon, octagon or round) that throws it onto the wall, with a fit score, checks and any shadow width."
+version = "1.0.0"
+description = "Turns a picture (PNG, JPG or SVG) into a wall lamp that throws it onto the wall: a folding lamp (square, hexagon, octagon or round) or a rectangular box of four walls, with checks before you print."
 requires-python = ">=3.12"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]

@@ -96,15 +96,85 @@ function drawRings(ctx, points, r) {
 
 // The panels laid flat; holes show as light paper.
 var FOLD_FILL = "#8d857b"; // the one-layer folds between the panels: closed, but not wall
+var PART_PAPER = "#f7ecd6", PART_FILL = "#26221f";
+var LABEL_BAND = 34, LABEL_FONT_PX = 20;  // room under the parts of a view that names them
+function loopsPath(loops, at) {
+  var path = new Path2D();
+  loops.forEach(function (loop) { loop.forEach(function (pt, i) { var q = at(pt); if (i) path.lineTo(q[0], q[1]); else path.moveTo(q[0], q[1]); }); path.closePath(); });
+  return path;
+}
+function labelParts(ctx, labels, xAt, y, color) {
+  ctx.save(); ctx.font = "600 " + LABEL_FONT_PX + "px " + getComputedStyle(document.body).fontFamily; ctx.fillStyle = color; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  labels.forEach(function (label) { ctx.fillText(label.text, xAt(label.x), y); }); ctx.restore();
+}
 function drawPart(canvas, view, items) {
   var ctx = canvas.getContext("2d"), w = canvas.width, margin = 6, s = (w - 2 * margin) / (view.right - view.left), h = Math.round((view.top - view.bottom) * s + 2 * margin);
-  var at = function (pt) { return [margin + (pt[0] - view.left) * s, h - margin - (pt[1] - view.bottom) * s]; };
-  canvas.height = h; ctx.fillStyle = "#f7ecd6"; ctx.fillRect(0, 0, w, h);
-  var path = new Path2D();
-  view.loops.forEach(function (loop) { loop.forEach(function (pt, i) { var q = at(pt); if (i) path.lineTo(q[0], q[1]); else path.moveTo(q[0], q[1]); }); path.closePath(); });
-  ctx.fillStyle = "#26221f"; ctx.fill(path, "evenodd");
+  var at = function (pt) { return [margin + (pt[0] - view.left) * s, h - margin - (pt[1] - view.bottom) * s]; }, band = view.labels ? LABEL_BAND : 0;
+  canvas.height = h + band; ctx.fillStyle = PART_PAPER; ctx.fillRect(0, 0, w, h + band);
+  ctx.fillStyle = PART_FILL; ctx.fill(loopsPath(view.loops, at), "evenodd");
   ctx.fillStyle = FOLD_FILL; view.folds.forEach(function (fold) { ctx.fillRect(at([fold[0], 0])[0], margin, (fold[1] - fold[0]) * s, h - 2 * margin); });
+  if (band) labelParts(ctx, view.labels, function (x) { return at([x, 0])[0]; }, h + band / 2 - margin / 2, PART_FILL);
   drawRings(ctx, items.map(function (it) { return at(it.part); }), 9);
+}
+
+// ---- The rectangular box
+var BOX_VIEW_SPAN = 1.3;         // the view reaches this many half frames from its middle
+var BOX_PARTS_MARGIN = 40, GLOW_STOPS = 8;
+var BOX_BACK = "#57504a", BOX_INSIDE = "#37322e", BOX_INSIDE_SHARE = 0.86;
+// A bare LED lights the wall in every direction, past the frame too; it only fades with the distance.
+function boxGlow(ctx, center, ledHeight, scale) {
+  var reach = center * Math.SQRT2, glow = ctx.createRadialGradient(center, center, 0, center, center, reach);
+  for (var i = 0; i <= GLOW_STOPS; i++) {
+    var level = Math.pow(brightness(reach * i / GLOW_STOPS / scale, ledHeight), DISPLAY_CURVE);
+    glow.addColorStop(i / GLOW_STOPS, rgb(WALL_DARK.map(function (dark, k) { return Math.round(dark + (WARM_LIGHT[k] - dark) * level); })));
+  }
+  return glow;
+}
+function centeredRect(half, share, center, scale) {
+  var x = half[0] * share * scale, y = half[1] * share * scale; return [center - x, center - y, 2 * x, 2 * y];
+}
+function drawBoxWall(ctx, p, widthText) {
+  var size = ctx.canvas.width, c = size / 2, s = c / (BOX_VIEW_SPAN * Math.max(p.frame_half[0], p.frame_half[1]));
+  var at = function (pt) { return [c + pt[0] * s, c - pt[1] * s]; }, lowest = -p.frame_half[1];
+  ctx.fillStyle = boxGlow(ctx, c, p.led_height, s); ctx.fillRect(0, 0, size, size); fadeEdges(ctx);
+  ctx.fillStyle = rgb(WALL_DARK); ctx.fill(loopsPath(p.loops, at), "evenodd");
+  p.loops.forEach(function (loop) { loop.forEach(function (pt) { lowest = Math.min(lowest, pt[1]); }); });
+  [[BOX_BACK, 1], [BOX_INSIDE, BOX_INSIDE_SHARE]].forEach(function (layer) { var r = centeredRect(p.box_half, layer[1], c, s); ctx.fillStyle = layer[0]; ctx.fillRect(r[0], r[1], r[2], r[3]); });
+  var frame = centeredRect(p.frame_half, 1, c, s);
+  ctx.save(); ctx.strokeStyle = rgb(PAPER, 0.28); ctx.lineWidth = 1.5; ctx.setLineDash([5, 9]); ctx.strokeRect(frame[0], frame[1], frame[2], frame[3]); ctx.restore();
+  drawWidth(ctx, widthText, p.frame_half[0] * s, c, Math.min(size - 20, at([0, lowest])[1] + 32));
+}
+function drawBoxParts(ctx, view) {
+  var size = ctx.canvas.width, s = (size - 2 * BOX_PARTS_MARGIN) / (view.right - view.left), foot = size / 2 + (view.top - view.bottom) * s / 2;
+  var at = function (pt) { return [BOX_PARTS_MARGIN + (pt[0] - view.left) * s, foot - (pt[1] - view.bottom) * s]; };
+  ctx.fillStyle = PART_PAPER; ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = PART_FILL; ctx.fill(loopsPath(view.loops, at), "evenodd");
+  labelParts(ctx, view.labels, function (x) { return at([x, 0])[0]; }, foot + LABEL_BAND, PART_FILL);
+}
+function drawBoxIcon(ctx) {
+  var size = ctx.canvas.width, c = size / 2, glow = ctx.createRadialGradient(c, c, 0, c, c, c);
+  glow.addColorStop(0, rgb(WARM_LIGHT, 0.95)); glow.addColorStop(1, rgb(WARM_LIGHT, 0.12));
+  ctx.fillStyle = rgb(WALL_DARK); ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = glow; ctx.fillRect(size * 0.06, size * 0.2, size * 0.88, size * 0.6);
+  ctx.fillStyle = BOX_BACK; ctx.fillRect(size * 0.3, size * 0.36, size * 0.4, size * 0.28);
+  ctx.fillStyle = BOX_INSIDE; ctx.fillRect(size * 0.34, size * 0.4, size * 0.32, size * 0.2);
+}
+// The parts of one plate where they will lie. Python packs them around the bed's middle, so their own middle is the bed's.
+function drawBoxPlate(ctx, plan, batch) {
+  var size = ctx.canvas.width, pad = 14, css = getComputedStyle(document.documentElement), s = (size - 2 * pad) / Math.max(plan.bed_mm[0], plan.bed_mm[1]);
+  var wide = plan.bed_mm[0] * s, high = plan.bed_mm[1] * s, edge = function (axis, side) {
+    return batch.placements.map(function (at, i) { return at[axis] + side * batch.sizes_mm[i][axis] / 2; });
+  };
+  var middle = [0, 1].map(function (axis) { return (Math.min.apply(null, edge(axis, -1)) + Math.max.apply(null, edge(axis, 1))) / 2; });
+  ctx.clearRect(0, 0, size, size);
+  ctx.fillStyle = "rgba(128,128,128,.10)"; ctx.fillRect((size - wide) / 2, (size - high) / 2, wide, high);
+  ctx.strokeStyle = css.getPropertyValue("--ol-line") || "#ccc"; ctx.lineWidth = 1; ctx.strokeRect((size - wide) / 2, (size - high) / 2, wide, high);
+  ctx.font = "600 14px " + css.getPropertyValue("--orca-font"); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  batch.placements.forEach(function (at, i) {
+    var w = batch.sizes_mm[i][0] * s, h = batch.sizes_mm[i][1] * s, x = size / 2 + (at[0] - middle[0]) * s, y = size / 2 - (at[1] - middle[1]) * s, turned = h > w;
+    ctx.fillStyle = "#2b2724"; ctx.fillRect(x - w / 2, y - h / 2, w, h);
+    ctx.save(); ctx.translate(x, y); if (turned) ctx.rotate(-Math.PI / 2); ctx.fillStyle = "#f4ead8"; ctx.fillText(batch.names[i], 0, 0, Math.max(w, h) - 6); ctx.restore();
+  });
 }
 
 // A shape before any comparison: the lamp from the front with its light going out through each panel.

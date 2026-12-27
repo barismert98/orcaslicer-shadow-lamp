@@ -16,8 +16,8 @@ import orca
 
 from . import plate
 from .core.auto import auto_setup
-from .core.bed import fitted, pieces_for, print_plan, too_big
-from .core.build import build, gallery, request_from
+from .core.bed import batch_placements, chosen_batch, fitted, pieces_for, print_plan, too_big
+from .core.build import Built, build, gallery, request_from
 from .core.guide import guide_html
 from .core.library import delete_lamp, list_lamps, load_lamp, save_lamp
 from .core.optics import LIGHT_HEIGHTS
@@ -36,6 +36,7 @@ MISSING_SLOT = "This project has no filament {slot}. Add it in OrcaSlicer, or pi
 STILL_WORKING = "Still working on the last request. Try again when it has finished."
 BAD_PICTURE = "The picture data did not arrive complete. Pick the image again."
 OFF_THE_BED = "The parts do not all fit on one plate of this printer. In Prepare, add a second plate and move the parts that stick out onto it."
+PLATE_OVERFLOW = "This plate's parts do not fit the printer as planned, so nothing was added. Reduce the box size and try again."
 
 
 def preset_value(key):
@@ -143,7 +144,24 @@ def auto_job(request, bed):
 
 def guide_job(request, bed):
     request = fitted(request, bed)
-    return {"type": "guide", "html": guide_html(request, build(request, with_parts=False).preview)}
+    preview = {**build(request, with_parts=False).preview, "print": print_plan(request, bed)}
+    return {"type": "guide", "html": guide_html(request, preview)}
+
+
+def bed_center(bed):
+    return (bed[0] + bed[2]) / 2, (bed[1] + bed[3]) / 2
+
+
+def box_batch(request, bed, batch_id, revision):
+    """(the chosen plate's parts, their placements). Raises before anything is written when the choice is stale or does not fit."""
+    batch = chosen_batch(print_plan(request, bed), batch_id, revision)
+    built = build(request)
+    by_name = {part.name: part for part in built.parts}
+    chosen = Built(parts=[by_name[name] for name in batch["names"]], preview=built.preview, warnings=built.warnings)
+    placements = batch_placements(batch)
+    if not footprints_fit(chosen, bed_center(bed), bed, placements):
+        raise ValueError(PLATE_OVERFLOW)
+    return chosen, placements
 
 
 class ShadowLampPage(orca.pages.PagesPluginCapabilityBase):
@@ -263,22 +281,27 @@ class ShadowLampPage(orca.pages.PagesPluginCapabilityBase):
         path = self._file_path()
         remove_file(path)
         self.objects_before = plate_objects()
-        self._start("add", self._build_and_place, request, filament, path, bed_bounds(), running_version(), bool(self.objects_before))
+        choice = {"batch_id": str(data.get("batch_id") or ""), "revision": str(data.get("revision") or "")}  # only a box has several plates
+        self._start("add", self._build_and_place, request, filament, path, bed_bounds(), running_version(), bool(self.objects_before), choice)
 
-    def _build_and_place(self, request, filament, path, bed, version, plate_in_use):
+    def _build_and_place(self, request, filament, path, bed, version, plate_in_use, choice):
         """Runs on the worker: no host calls here."""
-        built = build(fitted(request, bed))
+        center = bed_center(bed)
+        if request.box is not None:
+            built, placements = box_batch(request, bed, **choice)
+            warnings, answer = list(built.warnings), {"type": "added", **choice}
+        else:
+            built, placements = build(fitted(request, bed)), None
+            warnings, answer = list(built.warnings), {"type": "added"}
+            if not footprints_fit(built, center, bed):
+                warnings.append(OFF_THE_BED)
         self.sent_parts = frozenset(part.name for part in built.parts)
-        center = ((bed[0] + bed[2]) / 2, (bed[1] + bed[3]) / 2)
-        warnings = list(built.warnings)
-        if not footprints_fit(built, center, bed):
-            warnings.append(OFF_THE_BED)
         with open(path, "wb") as handle:
-            handle.write(lamp_3mf(built, filament, center, version, bed_row_width(bed)))
+            handle.write(lamp_3mf(built, filament, center, version, bed_row_width(bed), placements))
         if not plate.add_to_plate(path):
             # the user imports it by hand, so it stays until the next add or the next session
-            return {"type": "added", "plate": "manual", "path": path, "warnings": warnings}
-        return {"type": "added", "plate": "sent", "plate_in_use": plate_in_use, "warnings": warnings}
+            return {**answer, "plate": "manual", "path": path, "warnings": warnings}
+        return {**answer, "plate": "sent", "plate_in_use": plate_in_use, "warnings": warnings}
 
     def _placed(self, _data):
         """OrcaSlicer may ask how to open the lamp, and the user may cancel, so the page asks here until all

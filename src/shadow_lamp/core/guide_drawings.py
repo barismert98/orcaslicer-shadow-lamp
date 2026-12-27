@@ -1,4 +1,4 @@
-"""The assembly guide's six small drawings, as SVG text in the lamp's own number of sides.
+"""The assembly guide's small drawings, as SVG text: six in the kit lamp's own number of sides, and the box's own set.
 
 Schematic, not to scale: each shows one action. The wall is always the light bar, the light is always amber.
 """
@@ -111,3 +111,86 @@ def _press_cap(_sides: int) -> str:
 def step_drawings(sides: int) -> list:
     """Print, fold, screw, stand, drop the kit in, press the cap on."""
     return [draw(sides) for draw in (_print, _fold, _screw, _stand, _drop_kit, _press_cap)]
+
+
+# --- The rectangular box, seen from the room unless a drawing says otherwise ---
+
+BOX_LEFT, BOX_TOP, BOX_WIDTH, BOX_HEIGHT = 62, 28, 96, 72
+BOX_MIDDLE_X, BOX_MIDDLE_Y = BOX_LEFT + BOX_WIDTH / 2, BOX_TOP + BOX_HEIGHT / 2
+BOX_LINE = 5
+
+
+def _box_back() -> str:
+    screws = "".join(f'<circle cx="{BOX_MIDDLE_X + side}" cy="{BOX_TOP - 9}" r="3" fill="{WALL}"/>' for side in (-28, 28))
+    return _rect(BOX_LEFT - 18, BOX_TOP - 18, BOX_WIDTH + 36, BOX_HEIGHT + 36, PART_LIGHT, 'rx="2"') + screws
+
+
+def _box_walls(color: str) -> str:
+    return _rect(BOX_LEFT, BOX_TOP, BOX_WIDTH, BOX_HEIGHT, "none", f'stroke="{color}" stroke-width="{BOX_LINE}"')
+
+
+def _box_handle() -> str:
+    return (_rect(BOX_MIDDLE_X - 2, BOX_MIDDLE_Y - 2, 4, 20, PART)
+            + f'<circle cx="{BOX_MIDDLE_X:g}" cy="{BOX_MIDDLE_Y:g}" r="4" fill="{LIGHT}"/>')
+
+
+def box_overview(width_mm: float, height_mm: float) -> str:
+    """The box from the room: the walls by number, the LED in the middle, the inside's two dimensions."""
+    numbers = [(BOX_MIDDLE_X, BOX_TOP + BOX_HEIGHT - 6, "1"), (BOX_LEFT + BOX_WIDTH - 10, BOX_MIDDLE_Y + 3, "2"),
+               (BOX_MIDDLE_X, BOX_TOP + 13, "3"), (BOX_LEFT + 10, BOX_MIDDLE_Y + 3, "4")]
+    return _svg(_rect(BOX_LEFT, BOX_TOP, BOX_WIDTH, BOX_HEIGHT, "#fff", f'stroke="{PART}" stroke-width="{BOX_LINE}"') + _box_handle()
+                + "".join(_text(x, y, number) for x, y, number in numbers)
+                + _text(BOX_MIDDLE_X, BOX_TOP - 8, f"{width_mm:g} mm inside") + _text(BOX_LEFT + BOX_WIDTH + 8, BOX_MIDDLE_Y + 3, f"{height_mm:g} mm", PART, "start"),
+                "The box seen from the room: wall 1 at the bottom, 2 on the right, 3 at the top, 4 on the left")
+
+
+def _box_print() -> str:
+    walls = "".join(_rect(12, 14 + 28 * row, 84, 22, PART) + _text(54, 28 + 28 * row, f"wall {row + 1}", "#fff") for row in range(4))
+    return _svg(walls + _rect(112, 14, 96, 72, PART) + _text(160, 53, "back panel", "#fff")
+                + f'<path d="M112 100 h70 v24 h-8 v-14 h-62 Z" fill="{PART}"/>' + _text(200, 118, "handle"), "Four walls, the back panel and the LED handle, flat")
+
+
+def _box_wire() -> str:
+    """Cut through from the side: the room wall on the left."""
+    wire = f'<path d="M134 78 L134 88 L40 88 L22 88 L22 132" fill="none" stroke="{ACTION}" stroke-width="2"/>'
+    return _svg(_rect(0, 0, 14, VIEW_HEIGHT, WALL) + _rect(18, 10, 12, 122, PART_LIGHT) + _rect(26, 74, 118, 10, PART) + _rect(138, 52, 6, 32, PART)
+                + _rect(134, 56, 4, 6, LIGHT) + _arrow(130, 59, 96, 59) + wire
+                + _text(172, 56, "LED") + _text(80, 52, "light to the wall", ACTION) + _text(84, 104, "leads along the stem"),
+                "The LED under the hook faces the room wall; its leads follow the stem and leave through the back panel")
+
+
+def _box_seat() -> str:
+    return _svg(_rect(18, 12, 12, 116, PART_LIGHT) + _rect(26, 74, 118, 10, PART) + _rect(138, 52, 6, 32, PART) + _rect(134, 56, 4, 6, LIGHT)
+                + f'<line x1="30" y1="36" x2="134" y2="36" stroke="{ACTION}" stroke-width="2"/>'
+                + f'<line x1="30" y1="30" x2="30" y2="42" stroke="{ACTION}" stroke-width="2"/><line x1="134" y1="30" x2="134" y2="42" stroke="{ACTION}" stroke-width="2"/>'
+                + _text(82, 28, "LED height", ACTION), "The handle stands in the socket of the back panel; the LED height is measured from the panel")
+
+
+def _box_shield() -> str:
+    return _svg(_rect(18, 74, 118, 10, PART) + _rect(130, 52, 6, 32, PART) + _rect(126, 56, 4, 6, LIGHT) + _rect(148, 40, 6, 38, PART)
+                + _arrow(180, 59, 158, 59) + _text(151, 32, "baffle"), "The baffle goes on the room side of the hook, behind the LED")
+
+
+def _box_stand() -> str:
+    first = f'<line x1="{BOX_LEFT}" y1="{BOX_TOP + BOX_HEIGHT}" x2="{BOX_LEFT + BOX_WIDTH}" y2="{BOX_TOP + BOX_HEIGHT}" stroke="{ACTION}" stroke-width="{BOX_LINE + 1}"/>'
+    turn = _arrow(BOX_LEFT + BOX_WIDTH - 16, BOX_TOP + BOX_HEIGHT - 12, BOX_LEFT + BOX_WIDTH - 16, BOX_TOP + 18)
+    return _svg(_box_back() + _box_walls("#fff") + first + _box_handle() + turn + _text(BOX_MIDDLE_X - 14, BOX_TOP + BOX_HEIGHT + 15, "1: one dot", "#fff"),
+                "The walls stand in the groove: the bottom one first, then counterclockwise")
+
+
+def _box_test() -> str:
+    rays = f'<path d="M134 59 L14 6 L14 112 Z" fill="{LIGHT}" opacity="0.5"/>'
+    return _svg(_rect(0, 0, 14, VIEW_HEIGHT, WALL) + rays + _rect(18, 30, 8, 58, PART_LIGHT) + _rect(26, 34, 96, 4, PART) + _rect(26, 80, 96, 4, PART)
+                + f'<circle cx="134" cy="59" r="4" fill="{LIGHT}"/>' + _text(170, 62, "LED") + _text(124, 128, "look at the picture, then glue"),
+                "The light falls past the walls onto the room wall")
+
+
+def _box_hang() -> str:
+    return _svg(_rect(0, 0, VIEW_WIDTH, VIEW_HEIGHT, WALL) + _box_back() + _box_walls(PART) + _box_handle()
+                + _arrow(196, 40, 142, 20) + _text(190, 52, "two screws", ACTION), "The back panel on the wall, held by two screws at its upper edge")
+
+
+def box_step_drawings(baffle: bool) -> list:
+    """Print, wire, seat the handle, shield it if there is a baffle, stand the walls, test, hang."""
+    draws = [_box_print, _box_wire, _box_seat, *([_box_shield] if baffle else []), _box_stand, _box_test, _box_hang]
+    return [draw() for draw in draws]

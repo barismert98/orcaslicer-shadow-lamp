@@ -153,8 +153,10 @@ def _relationships(target: str) -> str:
     )
 
 
-def lamp_3mf(built: Built, filament: int, bed_center: tuple, app_version: str, row_width: float = ROW_WIDTH) -> bytes:
+def lamp_3mf(built: Built, filament: int, bed_center: tuple, app_version: str, row_width: float = ROW_WIDTH, placements: list | None = None) -> bytes:
+    """`placements` puts each part at a planned spot; without them the parts are packed here."""
     parts = built.parts
+    placements = placements or plate_positions(built, bed_center, row_width)
     meshes = "".join(_mesh_object(i + 1, part.mesh) for i, part in enumerate(parts))
     files = {
         "[Content_Types].xml": (
@@ -163,7 +165,7 @@ def lamp_3mf(built: Built, filament: int, bed_center: tuple, app_version: str, r
             '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>\n'
         ),
         "_rels/.rels": _relationships("/3D/3dmodel.model"),
-        "3D/3dmodel.model": _root_model(len(parts), plate_positions(built, bed_center, row_width), app_version),
+        "3D/3dmodel.model": _root_model(len(parts), placements, app_version),
         "3D/_rels/3dmodel.model.rels": _relationships(OBJECTS_PATH),
         OBJECTS_PATH[1:]: f'{HEADER}<model {NAMESPACES}><metadata name="BambuStudio:3mfVersion">1</metadata><resources>{meshes}</resources><build/></model>\n',
         "Metadata/model_settings.config": _model_settings(parts, filament),
@@ -184,9 +186,10 @@ def bed_row_width(bed: tuple) -> float:
     return bed[2] - bed[0] - 2 * PLATE_MARGIN
 
 
-def footprints_fit(built: Built, bed_center: tuple, bed: tuple = DEFAULT_BED) -> bool:
+def footprints_fit(built: Built, bed_center: tuple, bed: tuple = DEFAULT_BED, placements: list | None = None) -> bool:
     """True when every part lies inside `bed` (left, bottom, right, top) without touching another."""
-    shapes = [_footprint(part.mesh, at) for part, at in zip(built.parts, plate_positions(built, bed_center, bed_row_width(bed)))]
+    placements = placements or plate_positions(built, bed_center, bed_row_width(bed))
+    shapes = [_footprint(part.mesh, at) for part, at in zip(built.parts, placements)]
     left, bottom, right, top = bed
     inside = all(left <= low_x and bottom <= low_y and high_x <= right and high_y <= top for low_x, low_y, high_x, high_y in (s.bounds() for s in shapes))
     apart = all((shapes[i] ^ shapes[j]).is_empty() for i in range(len(shapes)) for j in range(i + 1, len(shapes)))
