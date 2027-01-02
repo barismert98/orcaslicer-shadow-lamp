@@ -32,15 +32,28 @@ def drop_specks(section: CrossSection, min_area: float) -> CrossSection:
     return solid + union_all(pinholes)
 
 
+def traced_section(loops: list, within: CrossSection | None = None) -> CrossSection:
+    section = CrossSection(list(loops), FillRule.EvenOdd).simplify(SIMPLIFY_MM)
+    return section if within is None else section ^ within
+
+
 def clean_section(loops: list, half_width: float, min_area: float, within: CrossSection | None = None) -> CrossSection:
     """`within` clips the traced outline first, so the slivers the clip leaves are cleaned away too."""
-    section = CrossSection(list(loops), FillRule.EvenOdd).simplify(SIMPLIFY_MM)
-    if within is not None:
-        section = section ^ within
-    return drop_specks(open_close(section, half_width), min_area)
+    return drop_specks(open_close(traced_section(loops, within), half_width), min_area)
 
 
 SLIVER = 0.05  # opening a curved outline leaves slivers this thin along it; they are not lines
+
+
+RIM_GAP = 1.5  # mm: this near the solid band or foot, what closes up is the gap between it and the picture, not a line
+
+
+def lost_parts(traced: CrossSection, printed: CrossSection, lit: CrossSection) -> list:
+    """What cleaning took from the picture inside `lit`: dark lines too thin to print, and light ones that closed up."""
+    lost = ((traced - printed) + (printed - traced)) ^ lit
+    lost = lost.offset(-SLIVER / 2, JoinType.Miter).offset(SLIVER / 2, JoinType.Miter)
+    inner = lit.translate((0.0, -RIM_GAP)) ^ lit.translate((0.0, RIM_GAP))
+    return [part for part in lost.decompose() if not (part ^ inner).is_empty()]
 
 
 def thin_parts(section: CrossSection, limit: float) -> CrossSection:

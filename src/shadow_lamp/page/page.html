@@ -13,11 +13,11 @@
         <div class="soft" id="fit_note" title="The overlap of the shadow with your picture, divided by both together, inside the lit area and without the lamp's own disc.">Our own simulation; not yet measured on a real wall.</div>
       </div>
     </header>
-    <div class="wall-box" id="wall_box">
+    <div class="wall-area"><div class="wall-box" id="wall_box">
       <canvas id="wall" width="1000" height="1000" aria-label="The wall with the lamp on it"></canvas>
       <div id="split" class="needs-picture" role="slider" tabindex="0" aria-label="Compare your picture with the wall" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span>&#8596;</span></div>
       <div id="busy" hidden></div>
-    </div>
+    </div></div>
     <footer class="needs-picture">
       <div class="place-row" data-for="kit"><button type="button" class="ol-button quiet" id="auto_place">Find a dark spot for the lamp</button><span class="soft"><span id="lamp_mm"></span><br>Drag the wall to slide the picture under the lamp.</span></div>
       <dl class="facts" data-for="box" hidden>
@@ -37,11 +37,12 @@
   </div>
 
   <div class="steps">
-    <div><h1>Shadow Lamp</h1><div class="ol-muted">A palm-sized printed lamp that throws your picture across the wall.</div></div>
+    <div><h1>Shadow Lamp</h1><div class="ol-muted">A small printed lamp that throws your picture across the wall.</div></div>
 
     <section id="step_picture">
       <h2><span class="n">1</span>Picture</h2>
       <div class="drop"><label class="ol-button" for="file" tabindex="0">Choose a picture</label><span class="ol-muted">or drop it anywhere here, or paste it with Ctrl+V. PNG, JPG or SVG.</span></div>
+      <div class="ol-muted" style="margin-top:6px">Best: one dark, bold shape on a plain, light background. The stronger the contrast, the clearer the shadow.</div>
       <input type="file" id="file" accept="image/*,.svg" hidden>
       <h3>Or start from one of these</h3>
       <div id="samples" role="group" aria-label="Samples"><button type="button" id="sample" data-sample="figure"><img alt="">Cat, moon</button><button type="button" data-sample="cat"><img alt="">Cat</button><button type="button" data-sample="tree"><img alt="">Tree</button><button type="button" data-sample="moon"><img alt="">Moon</button><button type="button" data-sample="bird"><img alt="">Bird</button><button type="button" data-sample="house"><img alt="">House</button><button type="button" data-sample="rocket"><img alt="">Rocket</button></div>
@@ -76,6 +77,7 @@
         <g fill="#efe6d8" font-size="12"><text x="280" y="36" text-anchor="middle">LED in the cap</text><text x="350" y="100">Panels with holes, around the light</text><text x="145" y="184" text-anchor="middle">shadow</text><text x="409" y="184" text-anchor="middle">shadow</text><text x="280" y="184" text-anchor="middle">wall</text></g>
       </svg>
       <ol><li>Pick a picture and see what the wall will show.</li><li>Print three flat parts in black. No supports.</li><li>Fold the strip around Bambu Lab's LED Lamp Kit 001, hang it with two screws and dim the room.</li></ol>
+      <div class="ol-muted">Prefer a rectangular shadow? Step 3 also has a box: four flat walls around one tiny LED. Its light has to be soldered. /*BOX_NEW*/</div>
     </section>
 
     <section id="step_place" hidden>
@@ -93,16 +95,42 @@
 
     <section id="step_shape" hidden>
       <h2><span class="n">3</span>Lamp</h2>
-      <div id="shapes" role="group" aria-label="Shape"><button type="button" class="shape-card" data-shape="square"><canvas width="200" height="200"></canvas><b>Square</b><span>4 panels</span></button><button type="button" class="shape-card" data-shape="hexagon"><canvas width="200" height="200"></canvas><b>Hexagon</b><span>6 panels</span></button><button type="button" class="shape-card on" data-shape="octagon"><canvas width="200" height="200"></canvas><b>Octagon</b><span>8 panels</span></button><button type="button" class="shape-card" data-shape="round"><canvas width="200" height="200"></canvas><b>Round</b><span>24 panels</span></button><button type="button" class="shape-card wide" data-shape="box"><canvas id="box_icon" width="200" height="200"></canvas><b>Rectangular box</b><span>4 separate walls &middot; chip LED</span></button></div>
+      <div id="shapes" role="group" aria-label="Shape"><button type="button" class="shape-card" data-shape="square"><canvas width="200" height="200"></canvas><b>Square</b><span>4 panels</span></button><button type="button" class="shape-card" data-shape="hexagon"><canvas width="200" height="200"></canvas><b>Hexagon</b><span>6 panels</span></button><button type="button" class="shape-card on" data-shape="octagon"><canvas width="200" height="200"></canvas><b>Octagon</b><span>8 panels</span></button><button type="button" class="shape-card" data-shape="round"><canvas width="200" height="200"></canvas><b>Round</b><span>24 panels</span></button><button type="button" class="shape-card wide" data-shape="box"><canvas id="box_icon" width="200" height="200"></canvas><b>Rectangular box</b><span>Rectangular shadow, one tiny LED. /*BOX_NEW*/</span></button></div>
       <div class="row" style="margin-top:8px" data-for="kit"><span class="ol-muted" id="gallery_note"></span></div>
       <div id="box_fields" data-for="box" hidden>
+        <div class="notice" id="box_mark"><b>/*BOX_NEW*/</b> /*BOX_OPEN_QUESTIONS*/ The four folding shapes do not depend on it.</div>
+        <div class="ol-muted" style="margin:8px 0">It needs another light than the folding shapes: one small LED with wires, a resistor and a USB cable, soldered together. Never soldered? The folding shapes need none of that. Step 5 lists what to buy.</div>
         <div class="box-sizes">
           <div class="ol-field"><label for="box_width">Inside width (mm)</label><input class="ol-input" type="number" id="box_width" min="60" max="200" step="1"></div>
           <div class="ol-field"><label for="box_height">Inside height (mm)</label><input class="ol-input" type="number" id="box_height" min="60" max="200" step="1"></div>
           <div class="ol-field"><label for="box_depth">Depth (mm)</label><input class="ol-input" type="number" id="box_depth" min="40" max="100" step="1"></div>
         </div>
         <div class="ol-muted" id="box_note"></div>
-        <div class="row" style="margin-top:8px"><label class="check"><input type="checkbox" id="box_baffle">Add LED baffle</label><span class="ol-muted">Keeps the LED's glare out of your eyes.</span></div>
+        <div class="ol-field front-choice"><span>Front panel</span><div class="ol-segments" role="group" aria-label="Front panel"><button type="button" class="on" data-front="none">None</button><button type="button" data-front="white">White Lithophane</button><button type="button" data-front="cmy">Color (CMY + AMS)</button></div></div>
+        <div id="front_white" hidden>
+          <div class="ol-muted" style="margin-bottom:6px">Nobody has printed a photo front yet, and how bright the photo looks is our estimate.</div>
+          <div>Use a matte white back. Leave the photo pocket empty.</div>
+          <input type="file" id="front_file" accept="image/png,image/jpeg" hidden>
+          <div class="row" style="margin-top:8px"><button type="button" class="ol-button" id="front_choose">Choose front photo</button><button type="button" class="ol-button quiet" id="front_use_shadow" hidden>Use shadow image</button></div>
+          <div id="front_photo" hidden><canvas id="front_thumb" width="240" height="240" aria-label="The front photo. The dashed line is what the bezel leaves in sight."></canvas><div class="ol-muted">The dashed line is the visible area: the bezel covers 0.50 mm of the photo on each edge. The dark parts are cropped; nothing is stretched.</div></div>
+          <fieldset id="front_color" class="front-slots" hidden disabled><legend>Filament slots for the photo</legend>
+            <div class="pair">
+              <div class="ol-field"><label for="slot_white">White</label><div class="ol-input ol-select"><select id="slot_white"></select></div></div>
+              <div class="ol-field"><label for="slot_cyan">Cyan</label><div class="ol-input ol-select"><select id="slot_cyan"></select></div></div>
+              <div class="ol-field"><label for="slot_magenta">Magenta</label><div class="ol-input ol-select"><select id="slot_magenta"></select></div></div>
+              <div class="ol-field"><label for="slot_yellow">Yellow</label><div class="ol-input ol-select"><select id="slot_yellow"></select></div></div>
+            </div>
+            <div class="ol-muted">Each color needs its own slot. With fewer than four filaments in the project, add them in Prepare and come back; these lists update by themselves. The other plates print in the filament chosen in step 5.</div>
+          </fieldset>
+          <dl class="facts front-facts">
+            <div><dt>Panel size</dt><dd id="front_panel_size">-</dd></div>
+            <div><dt>Visible area</dt><dd id="front_visible">-</dd></div>
+            <div><dt>Assembled depth</dt><dd id="front_depth">-</dd></div>
+          </dl>
+          <div class="ol-segments" role="group" aria-label="Front preview"><button type="button" data-view="daylight">Daylight</button><button type="button" data-view="lit">Lit</button><button type="button" class="on" data-view="wall">Wall</button></div>
+          <div class="row" style="margin-top:8px"><div id="front_status" class="ol-muted" role="status" style="flex:1 1 220px"></div><button type="button" class="ol-button quiet" id="front_retry" hidden>Retry</button></div>
+        </div>
+        <div class="row" id="box_baffle_row" style="margin-top:8px"><label class="check"><input type="checkbox" id="box_baffle">Add LED shade</label><span class="ol-muted" style="flex:1 1 260px">A 12 mm square glued on the room side of the LED, designed to hide it from people in front of the lamp without blocking light on its way to the wall. You see a small dark square in front of the box.</span></div>
         <div style="margin-top:8px">LED distance from the wall: <b id="box_led">-</b> <span class="ol-muted">It follows from the box and the shadow size.</span></div>
       </div>
       <details style="margin-top:10px" data-for="kit"><summary>Edge of the light, distance and window</summary>
@@ -129,28 +157,35 @@
       <div class="print-row">
         <canvas id="plate" width="420" height="420"></canvas>
         <div>
-          <div data-for="box" hidden><div class="ol-field" id="batch_row" hidden><label for="batch">Plate to add</label><div class="ol-input ol-select"><select id="batch"></select></div></div></div>
+          <div data-for="box" hidden><div class="notice" id="box_mark_print"><b>/*BOX_NEW*/</b> /*BOX_OPEN_QUESTIONS*/ Print one for yourself before you make one as a gift.</div><div class="ol-field" id="batch_row" hidden><label for="batch">Plate to add</label><div class="ol-input ol-select"><select id="batch"></select></div></div></div>
           <div id="plate_note"></div>
-          <div class="ol-field"><label for="filament">Filament</label><div class="ol-input ol-select"><i id="swatch"></i><select id="filament"></select></div></div>
+          <div id="front_print" class="notice" hidden><b>Save your work and select an empty plate.</b> Finish the dark plates. Unload the dark filament, load white, and purge until clean. Print the reflector and photo.<br>The photo gets a plate of its own: smooth face down, 100% scale, solid fill, no supports or adaptive layers. First layer 0.20 mm, remaining layers 0.10 mm. Check adhesion and edge lift.</div>
+          <div id="front_print_color" class="notice" hidden><b>Save your work and select an empty plate.</b> Print the dark plates in dark filament and the reflector in matte white. For the photo, load White, Cyan, Magenta and Yellow in the AMS.<br>The photo gets a plate of its own: smooth face down, 100% scale, solid fill, no supports or adaptive layers. Set the first layer to 0.20 mm and keep the others at 0.08 mm. Keep the prime tower on: it cleans the nozzle at every change of color. The photo lies toward the front of the plate, so the tower has room behind it. If the two touch in Prepare, drag them apart before you slice. Check the filament of each body there too.</div>
+          <div class="ol-field" id="filament_field"><label for="filament">Filament</label><div class="ol-input ol-select"><i id="swatch"></i><select id="filament"></select></div></div>
           <div class="ol-muted" id="filament_note"></div>
           <div class="ol-muted" style="margin-top:8px">The assembly guide has a picture for every step after the print. Print it or keep it as PDF.</div>
         </div>
       </div>
-      <div id="next" hidden><b>What happens next</b><ol style="margin-top:6px" data-for="box" hidden><li>Slice every plate and print. No supports, no brim.</li><li>Open the assembly guide: wire the LED, stand the walls in the groove, glue the corners.</li><li>Switch the lamp on and the room light off.</li></ol><ol style="margin-top:6px" data-for="kit"><li>Slice in Prepare and print. No supports, no brim.</li><li>Open the assembly guide: fold, screw to the wall, drop in the light.</li><li>Switch the lamp on and the room light off.</li></ol></div>
+      <div id="next" hidden><b>What happens next</b><ol style="margin-top:6px" data-for="box" hidden><li>Slice and print every plate. No supports, no brim.</li><li>Open the assembly guide and follow it step by step. Step 4, the light, is for someone who can solder. Then test the light, unplug it again, stand the walls in the groove and hang the box.</li><li id="next_open_box">After that test the cable stays out until the guide's last step. Plug it in there, look at the wall, then unplug it once more to glue the corners.</li><li id="next_front" hidden>After that test the cable stays out until step 8 of the guide. Plug it in there, look at the wall, then unplug it once more to glue the corners. Steps 9 to 11 add the front.</li></ol><ol style="margin-top:6px" data-for="kit"><li>Slice in Prepare and print. No supports, no brim.</li><li>Open the assembly guide: fold, screw to the wall, drop in the light.</li><li>Switch the lamp on and the room light off.</li></ol></div>
       <h3>You also need</h3>
-      <ul data-for="box" hidden><li>A bare 0603 or 0805 chip LED, warm white, with the resistor or driver it needs</li><li>Two thin wires and a low-voltage supply, for example 5 V USB</li><li>Glue for the corners and the handle</li><li>Two screws that pass a 4 mm hole</li></ul>
-      <ul data-for="kit"><li>Bambu Lab LED Lamp Kit 001: the round light, 59 mm across, with its cable</li><li>A 5 V USB charger</li><li>Two screws with heads 5 to 7.5 mm wide</li></ul>
+      <ul data-for="box" hidden>/*BOX_SHOPPING*/<li id="shop_front_tape" hidden>Removable opaque tape, for the seam between bezel and collar</li><li id="shop_photo_print">If you like, a photo print for the inside of the box; one of 10 × 15 cm fits an inside of 102 × 152 mm (trim a 4 × 6 in print a little)</li></ul>
+      <div class="notice" id="box_wiring" data-for="box" hidden>/*BOX_WIRING*/</div>
+      <ul data-for="kit">/*KIT_SHOPPING*/</ul>
       <h3>Keep this lamp for later</h3>
       <div class="row"><input class="ol-input" id="lamp_name" maxlength="60" placeholder="Name, for example Hall" aria-label="Lamp name" style="flex:1 1 180px"><button type="button" class="ol-button quiet" id="save_lamp" disabled>Save this lamp</button></div>
       <div class="ol-muted" id="save_note">Kept on this computer only. Nothing you do here is uploaded.</div>
       <details style="margin-top:12px"><summary>Print a test lamp instead</summary>
+        <div class="ol-muted" id="test_lamp_box" data-for="box" hidden style="margin-bottom:8px">The test lamp is a folding lamp for the LED Lamp Kit 001. Loading it leaves your box, so save the box first if you want to keep it.</div>
         <div class="row" style="align-items:flex-start"><button type="button" class="ol-button quiet" id="test_lamp">Test lamp</button><span class="ol-muted" style="flex:1 1 260px">Lines and arcs of known widths. Held against the wall view, it shows how far this simulation holds with your printer, light and wall.</span></div>
         <div class="ol-muted" id="nozzle_note"></div>
       </details>
     </section>
     <div id="bar" hidden>
+      <div class="notice" id="before_add" role="alert" hidden><b id="before_add_title"></b><div id="before_add_text"></div>
+        <div class="row" style="margin-top:8px"><button type="button" class="ol-button" id="add_anyway">Add now</button><button type="button" class="ol-button quiet" id="add_not_now">Not now</button></div></div>
       <div class="row"><button type="button" id="bar_check" title="Show where"></button><button type="button" class="ol-button quiet" id="guide_button" disabled>Assembly guide</button><button type="button" class="ol-button" id="add" disabled>Add to plate</button></div>
-      <div id="status" class="ol-muted" role="status"></div>
+      <div id="add_reason" class="ol-muted"></div>
+      <div class="row"><div id="status" class="ol-muted" role="status" style="flex:1 1 240px"></div><button type="button" class="ol-button quiet" id="stop_waiting" hidden>I canceled it</button></div>
     </div>
   </div>
 </main>

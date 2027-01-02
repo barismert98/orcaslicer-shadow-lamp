@@ -4,9 +4,12 @@ body { margin: 0; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 600px); min-height: 100vh; }
 @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
 
+/* The shared style colors every button itself, so one that is off has to be told apart here. */
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
 /* The wall: always dark, whatever the slicer's theme, because the lamp hangs in a dark room. */
 .stage { --wall-dark: rgb(26, 23, 21); --wall-text: #efe6d8; --wall-soft: #b3a797; position: sticky; top: 0; height: 100vh; box-sizing: border-box; background: var(--wall-dark); color: var(--wall-text);
-  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
 @media (max-width: 1000px) { .stage { height: 46vh; z-index: 2; } .steps section { scroll-margin-top: calc(46vh + 8px); } .stage .facts, .stage header p { display: none; } }
 .stage header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 14px 18px 0; }
 .stage .ol-segments { background: rgba(255, 255, 255, 0.08); border-color: transparent; }
@@ -17,7 +20,9 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 600px)
 .fit b.doubt { opacity: 0.45; }
 .fit strong { display: block; font-weight: 600; margin-top: 2px; }
 .stage small, .stage .soft { color: var(--wall-soft); font-size: var(--ol-small); }
-.wall-box { position: relative; align-self: center; justify-self: center; height: 100%; max-width: 100%; aspect-ratio: 1; min-height: 0; }
+/* The largest square that fits both ways. Sized by its height alone, the wall ran over the steps in a window narrow for its height. */
+.wall-area { container-type: size; min-width: 0; min-height: 0; display: grid; place-items: center; }
+.wall-box { position: relative; width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); }
 #wall { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 #wall.dragging { cursor: grabbing; }
 .example #wall { cursor: default; }
@@ -63,7 +68,14 @@ p { margin: 6px 0; }
 .shape-card.wide { grid-column: 1 / -1; display: grid; grid-template-columns: 56px 1fr; column-gap: 12px; align-items: center; }
 .shape-card.wide canvas { grid-row: 1 / 3; margin-bottom: 0; } .shape-card.wide b { align-self: end; } .shape-card.wide span { align-self: start; }
 #box_fields { margin-top: 12px; }
-.box-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; } .box-sizes input { width: 100%; }
+.notice { border-left: 3px solid var(--ol-warn); padding: 6px 10px; margin-bottom: 8px; font-size: var(--ol-small); }
+.box-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; } .box-sizes .ol-field { display: block; min-width: 0; } .box-sizes label { display: block; margin-bottom: 4px; } .box-sizes input { width: 100%; box-sizing: border-box; }
+.front-choice { margin-top: 12px; } .front-choice .ol-segments { flex-wrap: wrap; }
+.front-slots { border: 0; border-top: 1px solid var(--ol-line); margin: 10px 0 0; padding: 8px 0 0; min-width: 0; } .front-slots legend { padding: 0 8px 0 0; font-weight: 600; } .front-slots .pair { row-gap: 6px; } .front-slots .ol-field { min-width: 0; margin: 0; } .front-slots select { width: 100%; }
+#front_white { margin: 8px 0; } #front_photo { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: center; margin-top: 8px; } #front_thumb { width: 100%; display: block; }
+.front-facts { grid-template-columns: repeat(3, auto); border-top-color: var(--ol-line); margin: 10px 0; } .facts.front-facts dt { color: inherit; opacity: 0.75; }
+/* Only the filament's list has a color swatch to keep clear of; a plate's and a filament's name need the width. */
+.ol-select:not(:has(i)) select { padding-left: 8px; } #batch_row .ol-select, #filament_field .ol-select { flex: 1 1 auto; }
 #plate_note { margin-bottom: 10px; white-space: pre-line; }  /* a box lists one plate per line */
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .tips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0; font-size: var(--ol-small); }
@@ -89,11 +101,12 @@ details > *:not(summary) { margin-top: 6px; }
 #add { font-size: 14px; height: 38px; padding: 0 22px; }
 #bar { position: sticky; bottom: 0; z-index: 1; margin: 0 -22px; padding: 10px 22px; background: var(--orca-bg); border-top: 1px solid var(--ol-line); }
 #bar .row { flex-wrap: nowrap; }
+#before_add ul { margin: 4px 0 4px 18px; padding: 0; }
 #bar_check { flex: 1; min-width: 0; font: inherit; font-weight: 600; text-align: left; color: inherit; background: none; border: none; padding: 6px 0; cursor: pointer; }
 #bar_check:hover { text-decoration: underline; }
 #bar_check::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; background: var(--ol-ok); }
 #bar_check.look::before { background: var(--ol-warn); }
-#status:empty { display: none; } #status { margin-top: 6px; } #status.error, .error { color: var(--ol-error); }
+#status:empty, #add_reason:empty { display: none; } #status, #add_reason { margin-top: 6px; } #status.error, .error { color: var(--ol-error); }
 ol, ul { margin: 0; padding-left: 20px; } li { margin-bottom: 4px; }
 #next { border-radius: var(--ol-radius); background: var(--ol-surface); padding: 12px 14px; margin-top: 10px; }
 .intro svg { width: 100%; display: block; }
@@ -104,14 +117,24 @@ input.ol-input, select.ol-input { padding: 0 8px; box-sizing: border-box; backgr
 input.ol-input:focus-visible, select.ol-input:focus-visible { outline: 2px solid var(--orca-accent); outline-offset: -1px; }
 #step_picture .ol-slider-row { grid-template-columns: max-content minmax(60px, 1fr) max-content; }
 
+/* A very narrow window: what stands side by side goes below each other. */
+@media (max-width: 560px) {
+  .print-row, .pair, .front-slots .pair, .guide .guide-steps, .guide .guide-steps .wide, .guide .tables { grid-template-columns: minmax(0, 1fr); } #plate { max-width: 260px; }
+  #samples, .tips { grid-template-columns: repeat(4, 1fr); } #shapes { grid-template-columns: repeat(2, 1fr); }
+  .fit #fit_note { display: none; } .stage header .ol-segments button { font-size: var(--ol-small); padding: 0 4px; } #bar .row:nth-of-type(2) { flex-wrap: wrap; }
+}
+
 /* The assembly guide */
-#guide { position: fixed; inset: 0; overflow: auto; background: #fff; color: #111; padding: 24px; z-index: 10; }
+#guide { position: fixed; inset: 0; overflow: auto; background: #fff; color: #111; padding: 0 24px 24px; z-index: 10; }  /* none on top: the bar sticks below it, and text would show in between */
 #guide .bar { display: flex; gap: 8px; margin: 0 auto 16px; max-width: 960px; } #guide .bar button { width: auto; }
+#guide .bar { position: sticky; top: 0; z-index: 1; background: #fff; padding: 16px 0 8px; } #guide .bar .quiet { color: #111; border-color: #999; }  /* white paper, whatever the theme */
 #guide_body { max-width: 960px; margin: 0 auto; }
 .guide h2 { font-size: 16px; margin: 22px 0 8px; }
 .guide .guide-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; padding: 0; margin: 14px 0; list-style: none; }
 .guide .guide-steps svg { width: 100%; display: block; background: #f3efe8; border-radius: 6px; margin-bottom: 8px; }
 .guide .guide-steps b { display: block; margin-bottom: 2px; }
+.guide .guide-steps .wide { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 2fr; gap: 18px; align-items: start; }
+.guide .do { margin: 4px 0 0; padding-left: 18px; } .guide .do li { margin-bottom: 4px; } .guide .do + b { margin-top: 8px; }
 .guide table { border-collapse: collapse; margin-bottom: 12px; } .guide th, .guide td { text-align: left; padding: 3px 14px 3px 0; vertical-align: top; }
 .guide th { font-weight: 600; white-space: nowrap; } .guide .strip svg { display: block; }
 .guide .overview { max-width: 420px; } .guide .overview svg { width: 100%; display: block; background: #f3efe8; border-radius: 6px; }

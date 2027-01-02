@@ -13,6 +13,7 @@ from itertools import product
 
 from .box import PART_NAMES, WALL_IDS, part_sizes, plate_order
 from .build import Request, strip_size
+from .front import BEZEL, COLLAR, COLOR_GENERATOR_VERSION, FRONT_PART_NAMES, GENERATOR_VERSION, PANEL, front_part_sizes
 from .optics import LAMPS, Lamp
 from .panels import panel_pitch, piece_ranges
 from .parts import base_solid, kit_cap_solid
@@ -25,6 +26,22 @@ REVISION_DIGITS = 16
 STALE_PLAN = "The box or the printer changed after this plate was shown. Look at the new plates, then add again."
 TOO_BIG = ("{name} needs {width} × {height} mm. Reduce the box size or choose a larger printer."
            " This plate has {free_x} × {free_y} mm free.")
+TOO_BIG_WITH_FRONT = "{name} needs {width} × {height} mm. Reduce the Box dimensions or choose a larger printer."
+NO_ROOM_FOR_TOWER = ("The color photo needs {width} × {height} mm, and the prime tower needs room behind it."
+                     " This plate has {free_x} × {free_y} mm left for the photo. Reduce the Box dimensions or choose a larger printer.")
+
+# OrcaSlicer prints the prime tower on the plate that changes filament, so a color photo has to share its plate with it.
+# A tower nobody has moved stands at the back, its brim WIPE_TOWER_AUTO_MARGIN from the edge (libslic3r.h, v2.5.0); a 3MF
+# without project settings cannot move it. Its size is only known after slicing: for three changes of 45 mm³ in 0.08 mm
+# layers OrcaSlicer's estimate comes to about 57 mm with ribs and brim.
+# A plate too small for that still takes both once the reader drags the tower to the edge, so that room is tried second.
+TOWER_SIDE = 60.0
+TOWER_ROOMS = (TOWER_SIDE + 15.0, TOWER_SIDE + 2.0)
+
+# What a plate of a box with a photo front is printed in. A color photo takes all four of its filaments at once.
+DARK, REFLECTOR, PHOTO, COLOR_PHOTO = "dark", "reflector", "photo", "color_photo"
+MATERIAL_LABELS = {DARK: "Dark filament", REFLECTOR: "White reflector", PHOTO: "White photo", COLOR_PHOTO: "Color photo"}
+ALL_PART_NAMES = {**PART_NAMES, **FRONT_PART_NAMES}
 
 
 def bed_side(bed: tuple) -> float:
@@ -123,18 +140,79 @@ def box_plan(request: Request, bed: tuple) -> dict:
     """Every part of the box on a plate, or the first part no plate of this printer can take.
 
     Each batch is one Add: its parts and where they go. `revision` names exactly this plan, so an Add
-    that the user chose on an older one can be told apart.
+    that the user chose on an older one can be told apart. A box with a photo front gets its plates by material.
     """
+    sizes = _all_sizes(request)
+    problems, batches = _planned(request, sizes, bed)
+    return {
+        "center": [(bed[0] + bed[2]) / 2, (bed[1] + bed[3]) / 2],
+        "bed_mm": [round(bed[2] - bed[0]), round(bed[3] - bed[1])], "fits": not problems, "too_big": problems,
+        "one_plate": len(batches) == 1,  # never with a photo front: its three materials take a plate each
+        "batches": batches, "message": _blocked_text(request, problems[0], sizes, bed) if problems else "",
+        "revision": _revision(request, bed, batches),
+    }
+
+
+def _all_sizes(request: Request) -> dict:
+    """(width, height) on the plate of every part of the box by its ID, the front's parts among them."""
     sizes = part_sizes(request.box)
+    return sizes if request.front is None else {**sizes, **front_part_sizes(request.front)}
+
+
+def _planned(request: Request, sizes: dict, bed: tuple) -> tuple:
+    """(the parts no plate of this size takes, the batches). No batch is planned while a part is too big."""
+    return _open_box_batches(request, sizes, bed) if request.front is None else _front_batches(request, sizes, bed)
+
+
+def _open_box_batches(request: Request, sizes: dict, bed: tuple) -> tuple:
     walls, wall_problems = _wall_batches(plate_order(request.box), sizes, bed)
     hardware, hardware_problems = _hardware_batches([name for name in sizes if name not in WALL_IDS], sizes, bed)
     problems = wall_problems + hardware_problems
-    batches = [] if problems else [_batch(placements, sizes) for placements in walls + hardware]
-    return {
-        "bed_mm": [round(bed[2] - bed[0]), round(bed[3] - bed[1])], "fits": not problems, "too_big": problems,
-        "one_plate": len(batches) == 1, "batches": batches, "message": _blocked_text(problems[0], sizes, bed) if problems else "",
-        "revision": _revision(request, bed, batches),
-    }
+    return problems, [] if problems else [_batch(placements, sizes) for placements in walls + hardware]
+
+
+def _front_batches(request: Request, sizes: dict, bed: tuple) -> tuple:
+    """Of a box with a photo front. Only a color photo mixes filaments, and it shares its plate with nothing but the prime tower;
+    for the rest one feeder is enough."""
+    dark = [*plate_order(request.box), ("handle", 0), (COLLAR, 0), (BEZEL, 0)]
+    tower = _tower_room(sizes, bed) if request.front.is_color else 0.0
+    photo = (COLOR_PHOTO if request.front.is_color else PHOTO, [(PANEL, 0)], _before_tower(bed, tower))
+    groups = [(DARK, dark, bed), (REFLECTOR, [("back", 0)], bed), photo]
+    problems = [name for _, parts, free in groups for name, degrees in parts if _arranged([(name, degrees)], sizes, free) is None]
+    if problems:
+        return problems, []
+    batches = [_material_batch(material, placements, sizes) for material, parts, free in groups for placements in _packed(parts, sizes, free)]
+    if request.front.is_color:
+        batches[-1]["tower_room"] = [bed[0], bed[3] - tower, bed[2], bed[3]]
+    return [], batches
+
+
+def _tower_room(sizes: dict, bed: tuple) -> float:
+    """The depth kept for the prime tower at the back: the most that leaves the photo its place, or the least there is."""
+    return next((room for room in TOWER_ROOMS if _arranged([(PANEL, 0)], sizes, _before_tower(bed, room))), min(TOWER_ROOMS))
+
+
+def _before_tower(bed: tuple, room: float) -> tuple:
+    return bed[0], bed[1], bed[2], bed[3] - room
+
+
+def _packed(parts: list, sizes: dict, bed: tuple) -> list:
+    """The placements of each plate: every part goes on the first plate that still takes it. Each fits a plate of its own."""
+    plates = []  # of (the parts on it, their placements)
+    for part in parts:
+        for index, (group, _) in enumerate(plates):
+            placements = _arranged([*group, part], sizes, bed)
+            if placements is not None:
+                plates[index] = ([*group, part], placements)
+                break
+        else:
+            plates.append(([part], _arranged([part], sizes, bed)))
+    return [placements for _, placements in plates]
+
+
+def _material_batch(material: str, placements: dict, sizes: dict) -> dict:
+    batch = _batch(placements, sizes)
+    return {**batch, "material": material, "label": f"{MATERIAL_LABELS[material]}: {', '.join(batch['names'])}"}
 
 
 def chosen_batch(plan: dict, batch_id: str, revision: str) -> dict:
@@ -149,6 +227,66 @@ def chosen_batch(plan: dict, batch_id: str, revision: str) -> dict:
 
 def batch_placements(batch: dict) -> list:
     return [Placement(*at) for at in batch["placements"]]
+
+
+def box_bed(request: Request, bounds: tuple, corners: list) -> tuple:
+    """The rectangle to plan a box on: the whole plate, or on a round one the inner rectangle that takes the fewest Adds.
+
+    Inside a circle a rectangle pays for width with height, so no fixed proportions suit every box. Each part asks for
+    its own, lying either way, and so do all parts together. The plate's own proportions come first and win a tie.
+    """
+    whole = inner_rectangle(bounds, corners)
+    if whole == bounds:
+        return bounds
+    sizes = _all_sizes(request)
+    wanted = _wanted_sides(sizes) + (_sides_with_tower(sizes[PANEL]) if request.front is not None and request.front.is_color else [])
+    beds = _distinct([whole, *(inner_rectangle(_covering(bounds, *sides), corners) for sides in wanted)])
+
+    def cost(bed: tuple) -> tuple:
+        problems, batches = _planned(request, sizes, bed)
+        return bool(problems), len(batches)
+
+    return min(beds, key=cost)
+
+
+def _wanted_sides(sizes: dict) -> list:
+    """(width, height) of the plate rectangles worth a try: what all parts need lying the same way, and what each needs alone."""
+    needs = [(max(size) + 2 * PLATE_MARGIN, min(size) + 2 * PLATE_MARGIN) for size in sizes.values()]
+    together = (max(long for long, _ in needs), max(short for _, short in needs))
+    return [sides[::-1] if degrees else sides for sides in (together, *needs) for degrees in QUARTER_TURNS]
+
+
+def _sides_with_tower(size: tuple) -> list:
+    """(width, height) of the rectangles that take the color photo, lying either way, and the prime tower behind it."""
+    return [(width + 2 * PLATE_MARGIN, depth + 2 * PLATE_MARGIN + max(TOWER_ROOMS)) for width, depth in (size, size[::-1])]
+
+
+def _covering(bounds: tuple, width: float, height: float) -> tuple:
+    """A rectangle of these proportions around the middle of `bounds` that holds all of it: inner_rectangle only shrinks."""
+    middle_x, middle_y = (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2
+    scale = max((bounds[2] - bounds[0]) / width, (bounds[3] - bounds[1]) / height) / 2
+    return middle_x - scale * width, middle_y - scale * height, middle_x + scale * width, middle_y + scale * height
+
+
+def _distinct(beds: list) -> list:
+    """`beds` in their order, without those that are another one again to the 3MF's last digit."""
+    found = {}
+    for bed in beds:
+        found.setdefault(tuple(round(edge, PLACE_DIGITS) for edge in bed), bed)
+    return list(found.values())
+
+
+def inner_rectangle(bounds: tuple, corners: list) -> tuple:
+    """`bounds` shrunk around its middle until it lies inside the plate's outline, a convex polygon such as a circle."""
+    middle_x, middle_y = (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2
+    half_x, half_y = (bounds[2] - bounds[0]) / 2, (bounds[3] - bounds[1]) / 2
+    share = 1.0
+    for (x1, y1), (x2, y2) in zip(corners, [*corners[1:], *corners[:1]]):
+        normal_x, normal_y = y2 - y1, x1 - x2
+        reach = abs(normal_x) * half_x + abs(normal_y) * half_y  # of the rectangle's outermost corner toward this edge
+        if reach > 0:
+            share = min(share, abs(normal_x * (x1 - middle_x) + normal_y * (y1 - middle_y)) / reach)
+    return middle_x - share * half_x, middle_y - share * half_y, middle_x + share * half_x, middle_y + share * half_y
 
 
 def _wall_batches(order: list, sizes: dict, bed: tuple) -> tuple:
@@ -192,17 +330,20 @@ def _inside_margin(sizes: list, spots: list, bed: tuple) -> bool:
 
 def _batch(placements: dict, sizes: dict) -> dict:
     """`sizes_mm` are the parts' (width, height) as they lie on the plate, already turned."""
-    names = [PART_NAMES[name] for name in placements]
+    names = [ALL_PART_NAMES[name] for name in placements]
     lying = [sizes[name][::-1] if at.degrees else sizes[name] for name, at in placements.items()]
     return {"id": "-".join(placements), "label": "All four walls" if set(placements) == set(WALL_IDS) else ", ".join(names),
             "parts": list(placements), "names": names, "placements": [list(at) for at in placements.values()],
             "sizes_mm": [[round(side, 1) for side in size] for size in lying]}
 
 
-def _blocked_text(name: str, sizes: dict, bed: tuple) -> str:
+def _blocked_text(request: Request, name: str, sizes: dict, bed: tuple) -> str:
     width, height = sizes[name]
+    wording = TOO_BIG if request.front is None else TOO_BIG_WITH_FRONT
+    if name == PANEL and request.front.is_color:
+        wording, bed = NO_ROOM_FOR_TOWER, _before_tower(bed, min(TOWER_ROOMS))
     free = [bed[2] - bed[0] - 2 * PLATE_MARGIN, bed[3] - bed[1] - 2 * PLATE_MARGIN]
-    return TOO_BIG.format(name=PART_NAMES[name], width=math.ceil(width), height=math.ceil(height), free_x=math.floor(free[0]), free_y=math.floor(free[1]))
+    return wording.format(name=ALL_PART_NAMES[name], width=math.ceil(width), height=math.ceil(height), free_x=math.floor(free[0]), free_y=math.floor(free[1]))
 
 
 def _revision(request: Request, bed: tuple, batches: list) -> str:
@@ -210,4 +351,7 @@ def _revision(request: Request, bed: tuple, batches: list) -> str:
     digest = hashlib.sha256(request.gray)
     digest.update(request.alpha or b"")
     digest.update(repr((settings, tuple(bed), batches)).encode("utf-8"))
+    if request.front is not None:
+        version = COLOR_GENERATOR_VERSION if request.front.is_color else GENERATOR_VERSION
+        digest.update(repr((request.front.mode, request.front.photo_digest, version)).encode("utf-8"))
     return digest.hexdigest()[:REVISION_DIGITS]

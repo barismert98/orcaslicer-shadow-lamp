@@ -13,6 +13,8 @@ PREFIX, SUFFIX = "lamp-", ".json"
 ID_PATTERN = re.compile(r"^lamp-\d+$")
 FULL = "12 lamps are saved. Delete one to save another."
 MISSING = "That saved lamp is gone. Pick another."
+DAMAGED = "That saved lamp is damaged and can’t be opened. Delete it and save the lamp again."
+RECORD_FIELDS = {"id": str, "name": str, "saved": (int, float), "settings": dict, "picture": dict}  # what save_lamp writes
 
 
 def _path(folder: str, lamp_id: str) -> str:
@@ -44,11 +46,19 @@ def save_lamp(folder: str, name: str, lamp: dict, now: float) -> str:
 
 
 def load_lamp(folder: str, lamp_id: str) -> dict:
+    """The saved record. A file that is JSON but not a lamp is refused; what its pictures hold is the caller's to check."""
     try:
         with open(_path(folder, lamp_id), encoding="utf-8") as handle:
-            return json.load(handle)
-    except (FileNotFoundError, json.JSONDecodeError):
+            record = json.load(handle)
+    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
         raise ValueError(MISSING) from None
+    if not _is_record(record):
+        raise ValueError(DAMAGED)
+    return record
+
+
+def _is_record(record) -> bool:
+    return isinstance(record, dict) and all(isinstance(record.get(field), kind) for field, kind in RECORD_FIELDS.items())
 
 
 def list_lamps(folder: str) -> list:

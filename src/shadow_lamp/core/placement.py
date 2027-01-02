@@ -64,7 +64,7 @@ def suggest_center(mask: np.ndarray, pixel_mm: float, radius: float, max_shift: 
     return float(x[row, col]), float(y[row, col])
 
 
-def _outline(mask: np.ndarray) -> np.ndarray:
+def outline_pixels(mask: np.ndarray) -> np.ndarray:
     """How many of each pixel's left and upper borders are an edge between dark and light."""
     edges = np.zeros(mask.shape)
     edges[:, 1:] += mask[:, 1:] != mask[:, :-1]
@@ -74,7 +74,7 @@ def _outline(mask: np.ndarray) -> np.ndarray:
 
 def hidden_outline(mask: np.ndarray, pixel_mm: float, center: tuple, radius: float) -> float:
     """The share of the picture's outline behind a lamp of `radius` at `center`: it never reaches the wall."""
-    rows, cols = np.nonzero(_outline(mask))
+    rows, cols = np.nonzero(outline_pixels(mask))
     if not rows.size:
         return 0.0
     x = (cols - (mask.shape[1] - 1) / 2) * pixel_mm
@@ -99,7 +99,7 @@ def clear_spot(mask: np.ndarray, pixel_mm: float, radius: float, lit_radius: flo
     the circle and behind the lamp together; `outside_light` tells how much.
     """
     grid, cell_mm = _coarse(mask.astype(float), pixel_mm)
-    edges, _ = _coarse(_outline(mask), pixel_mm)
+    edges, _ = _coarse(outline_pixels(mask), pixel_mm)
     lamp_cells = max(1, int(round(radius / cell_mm)))
     hidden = _disc_mean(edges, lamp_cells) / max(float(edges.mean()), 1e-9)
     rows, cols = np.indices(grid.shape)

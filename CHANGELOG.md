@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.1 (2027-01-02)
+### New for the box: a photo front
+- The box can carry a photo on its front, lit from behind: **White Lithophane** in one white filament, or **Color (CMY + AMS)** in white, cyan, magenta and yellow. The tab shows the photo with the lamp off and on, plans its plates, and the assembly guide has steps for it. Nobody has printed a photo front yet; how bright it looks, and its colors, are our estimates.
+- A color photo's plate keeps room for OrcaSlicer's prime tower. A photo that leaves no room for it is refused, with the sizes that matter.
+
+### Fixed
+- Filaments you add in Prepare now show up when you come back to the tab. Before, the tab had to be opened again. It also notices another printer or nozzle and works the lamp out again.
+- In a window that is narrow for its height, the wall no longer covers the settings. A very narrow window no longer cuts off step 5.
+- A button that is off now looks off, and the bar at the bottom says why Add is.
+- The assembly guide's Close button can be read in a dark OrcaSlicer, and stays in sight while you scroll.
+- If a picture cannot be opened, the notes about the one still on screen stay. Deleting a saved lamp no longer answers "Saved".
+- The assembly guide's text no longer shows above its buttons while you scroll.
+- A filament's name gets the free width of its row. Before, it was cut off although there was room.
+- With a rectangular lit area, the size line under the shadow spans that rectangle and gives its width. Before, it was centered on the lamp, and under an upright picture it gave the height.
+- For the box, "Show me" rings the added bars where they cross the light. Before, most rings sat beside the bars, inside the picture's own shadow.
+- The test lamp's note calls the "On the wall" view by the name on its button.
+
 ## 1.0.0 (2026-12-27)
 ### New: a rectangular box
 - A fifth shape: four flat walls stand in the groove of a back panel around one tiny LED, and throw a rectangular shadow 50, 70 or 100 cm long. **New, not yet printed.** Nobody has checked yet whether the 1 mm walls stand firmly in the groove, whether the handle holds the LED, or how the light looks on a wall.

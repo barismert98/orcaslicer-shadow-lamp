@@ -97,17 +97,27 @@ These are the steps of the assembly guide that have to do with the light, in the
 - **LED shade**, on by default: a 12 mm square on the room side of the LED, designed to hide the LED from people in front of the lamp without blocking light on its way to the wall. You see a small dark square in front of the box.
 - The handle throws a shadow of its own: a dark wedge straight below the box. The tab says how wide it gets, but does not draw it.
 - A box takes two plates on a 256 mm printer, three when it is large. Add one, slice and print it, save the project if you changed anything you want to keep, then add the next and choose **Open as project**: the new plate takes the printed one's place. To keep all plates in one project, add an empty plate in Prepare, click on it, and choose **Import geometry only**. The tab warns when parts land on others.
-- A photo print fits inside the box, on the back panel: 10 × 15 cm for an inside of 102 × 152 mm. Trim a 4 × 6 in print a little.
+- Without a photo front, a photo print fits inside the box, on the back panel: 10 × 15 cm for an inside of 102 × 152 mm. Trim a 4 × 6 in print a little.
 - Auto setup and the fit score are for the folding shapes only.
+
+### A photo on the front of the box
+Nobody has printed a photo front yet. How bright the photo looks, and its colors, are our estimates.
+
+- Choose **Front panel** in step 3, then a photo. It is separate from the picture of the shadow.
+- **White Lithophane** prints the photo in one white filament. **Color (CMY + AMS)** needs four filaments in the project: white, cyan, magenta and yellow. Add them in Prepare and come back to the tab; its lists update by themselves. Then choose a slot for each color.
+- The front adds a collar, a bezel and the photo panel. Dark parts, the white back panel and the photo get separate plates, so a front needs more plates: usually five on a 256 mm printer.
+- The color photo lies toward the front of its plate, because OrcaSlicer puts the prime tower at the back. Keep the tower on. If the two touch in Prepare, drag them apart before you slice.
+- Set the first layer to 0.20 mm yourself. The other layers, 0.10 mm for white and 0.08 mm for color, are stored on the photo.
+- The LED shade is left out with a front, and the back panel is printed in matte white.
 
 ### What has been printed
 - **Octagon**: its folding strip was printed in an early version (0.7.0) and liked. The cap for the kit was printed once (0.10.0); it held the kit too tightly and has been widened since. The hinge, the walls and the light's distance have also changed since those prints.
 - **Square, hexagon and round**: no print on record.
-- **Box**: New, not yet printed.
+- **Box**: New, not yet printed. The same goes for its photo fronts.
 - No Shadow Lamp has been measured on a real wall yet.
 
 ### What has been checked, and what is still an estimate
-- This version was tested with OrcaSlicer 2.5.3 on Windows, with a Bambu Lab X1 Carbon profile: folding lamps and boxes were added to the plate and sliced. It uses only functions that OrcaSlicer 2.5.0 has, but was not run in other versions.
+- Version 1.0.1 was tested with OrcaSlicer 2.5.5 on Windows, with a Bambu Lab X1 Carbon profile: folding lamps and boxes were added to the plate and sliced. The photo fronts were tested outside OrcaSlicer, by automatic tests and in a browser. Version 1.0.0 was tested with OrcaSlicer 2.5.3. The plugin uses only functions that OrcaSlicer 2.5.0 has, but was not run in other versions.
 - The folding shapes gave the same result as version 0.16.1 in the 88 lamps we compared, and two pairs of lamps sliced the same inside OrcaSlicer.
 - Every build is checked for loose pieces. The tab warns when one would come off, and does not send a box wall that is not one piece.
 - The wall view and the fit score come from our own simulation. The **test lamp** in step 5 prints lines and dots of known widths, so you can compare your wall with the simulation. It is a folding lamp.

@@ -6,8 +6,8 @@ import numpy as np
 HISTOGRAM_BINS = 256
 OPAQUE = 0.5
 MIN_DARK_SHARE, MAX_DARK_SHARE = 0.01, 0.99
-NOTHING_DARK = "The image has almost nothing dark to cast a shadow. Try a lower cutoff or Invert."
-ALL_DARK = "The image is almost all dark, so the lamp would cast no light. Try a higher cutoff or Invert."
+NOTHING_DARK = "The image has almost nothing dark to cast a shadow. In step 1, move \"What counts as dark\", or swap light and shadow."
+ALL_DARK = "The image is almost all dark, so the lamp would cast no light. In step 1, move \"What counts as dark\", or swap light and shadow."
 
 
 def otsu_level(values: np.ndarray) -> float:

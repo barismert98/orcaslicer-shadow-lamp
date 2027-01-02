@@ -21,6 +21,6 @@ Slice the plate with opaque filament and no supports.
 
 ![Shadow Lamp sliced preview](images/step3-sliced.png)
 
-*Tip: High-contrast silhouettes cast the sharpest wall shadows. Box mode uses a single 0603/0805 LED.*
+*Tip: High-contrast silhouettes cast the sharpest wall shadows. Box mode uses one pre-wired 0805 chip LED.*
 
 License: [GPL-3.0-or-later](../LICENSE)

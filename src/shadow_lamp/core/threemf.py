@@ -1,12 +1,13 @@
 """A 3MF with the lamp's parts on one plate: the base, the cap and the walls (a tube or eight panels).
 
 Adapted from the factory's QR Studio writer. It holds no project settings, so OrcaSlicer keeps the
-current presets and takes only the geometry and each object's filament. `app_version` must be
+current presets and takes only the geometry and the filament of each object, or of each body of one. `app_version` must be
 the running version: an older tag makes OrcaSlicer warn about old files.
 """
 from __future__ import annotations
 
 import io
+import itertools
 import math
 import zipfile
 from collections import namedtuple
@@ -16,6 +17,7 @@ import numpy as np
 from manifold3d import CrossSection
 
 from .build import Built, MeshData
+from .front import CMY_BODIES, SLOTS_SHARED
 
 HEADER = '<?xml version="1.0" encoding="UTF-8"?>\n'
 NAMESPACES = (
@@ -33,7 +35,11 @@ DIAGONAL_DEGREES = 45.0  # a part too long for a row (the flat strip) lies corne
 CORNER_PARTS = 2  # the diagonal leaves room for two round parts, one in each free corner
 DEFAULT_BED = (0.0, 0.0, 256.0, 256.0)  # left, bottom, right, top: a 256 mm plate, for when the host names none
 
+FIRST_COMPONENT_UUID = 1000
+NO_BODY_FILAMENT = "No filament slot is set for {name}."
+
 Placement = namedtuple("Placement", "x y degrees")
+Volume = namedtuple("Volume", "number name mesh filament")  # one mesh in one filament; numbers count from 1
 
 
 def _uuid(number: int) -> str:
@@ -114,12 +120,43 @@ def _transform(placement: Placement) -> str:
     return f"{m00:.6f} {m01:.6f} 0 {m10:.6f} {m11:.6f} 0 0 0 1 {placement.x:.3f} {placement.y:.3f} 0"
 
 
-def _root_model(count: int, positions: list, app_version: str) -> str:
+def _volumes(parts: list, filament: int, body_filaments: dict | None) -> list:
+    """Per part its Volumes, numbered through the whole file: one, or one per body of a part in several filaments."""
+    if any(body.name in CMY_BODIES.values() for part in parts for body in part.bodies):
+        _check_color_slots(body_filaments)
+    numbers = itertools.count(1)
+    return [
+        [Volume(next(numbers), body.name, body.mesh, _body_filament(body.name, body_filaments)) for body in part.bodies]
+        or [Volume(next(numbers), part.name, part.mesh, filament)]
+        for part in parts
+    ]
+
+
+def _check_color_slots(body_filaments: dict | None) -> None:
+    """A color panel needs four slots that differ, as the page asks for them, even when its photo leaves a color out."""
+    slots = [_body_filament(name, body_filaments) for name in CMY_BODIES.values()]
+    if len(set(slots)) < len(slots):
+        raise ValueError(SLOTS_SHARED)
+
+
+def _body_filament(name: str, body_filaments: dict | None) -> int:
+    filament = (body_filaments or {}).get(name)
+    if type(filament) is not int or filament < 1:
+        raise ValueError(NO_BODY_FILAMENT.format(name=name))
+    return filament
+
+
+def _root_model(volumes: list, positions: list, app_version: str) -> str:
+    count = sum(map(len, volumes))
+
+    def component(volume: Volume) -> str:
+        return (f'<component p:path="{OBJECTS_PATH}" objectid="{volume.number}" p:UUID="{_uuid(FIRST_COMPONENT_UUID + volume.number - 1)}" '
+                f'transform="{IDENTITY} 0 0 0"/>')
+
     objects = "".join(
         f'<object id="{count + i + 1}" p:UUID="{_uuid(count + i + 1)}" type="model"><components>'
-        f'<component p:path="{OBJECTS_PATH}" objectid="{i + 1}" p:UUID="{_uuid(1000 + i)}" transform="{IDENTITY} 0 0 0"/>'
-        "</components></object>"
-        for i in range(count)
+        + "".join(map(component, own)) + "</components></object>"
+        for i, own in enumerate(volumes)
     )
     items = "".join(
         f'<item objectid="{count + i + 1}" p:UUID="{_uuid(2000 + i)}" transform="{_transform(placement)}" printable="1"/>'
@@ -134,14 +171,19 @@ def _root_model(count: int, positions: list, app_version: str) -> str:
     )
 
 
-def _model_settings(parts: list, filament: int) -> str:
-    count = len(parts)
+def _model_settings(parts: list, volumes: list) -> str:
+    """An object's own filament is its first volume's; every volume then names its own."""
+    count = sum(map(len, volumes))
     objects = "".join(
-        f'<object id="{count + i + 1}"><metadata key="name" value={quoteattr(part.name)}/><metadata key="extruder" value="{filament}"/>'
+        f'<object id="{count + i + 1}"><metadata key="name" value={quoteattr(part.name)}/><metadata key="extruder" value="{own[0].filament}"/>'
         + "".join(f'<metadata key="{key}" value={quoteattr(value)}/>' for key, value in part.settings.items())
-        + f'<part id="{i + 1}" subtype="normal_part"><metadata key="name" value={quoteattr(part.name)}/>'
-        f'<metadata key="extruder" value="{filament}"/></part></object>'
-        for i, part in enumerate(parts)
+        + "".join(
+            f'<part id="{volume.number}" subtype="normal_part"><metadata key="name" value={quoteattr(volume.name)}/>'
+            f'<metadata key="extruder" value="{volume.filament}"/></part>'
+            for volume in own
+        )
+        + "</object>"
+        for i, (part, own) in enumerate(zip(parts, volumes))
     )
     return f"{HEADER}<config>{objects}</config>\n"
 
@@ -153,11 +195,18 @@ def _relationships(target: str) -> str:
     )
 
 
-def lamp_3mf(built: Built, filament: int, bed_center: tuple, app_version: str, row_width: float = ROW_WIDTH, placements: list | None = None) -> bytes:
-    """`placements` puts each part at a planned spot; without them the parts are packed here."""
+def lamp_3mf(built: Built, filament: int, bed_center: tuple, app_version: str, row_width: float = ROW_WIDTH, placements: list | None = None,
+             body_filaments: dict | None = None) -> bytes:
+    """`placements` puts each part at a planned spot; without them the parts are packed here.
+
+    `body_filaments` is {body ID: filament slot} for a part in several filaments; `filament` prints
+    all the others. A body without a slot, or a color panel without four slots that differ, is a
+    ValueError, before anything is written.
+    """
     parts = built.parts
+    volumes = _volumes(parts, filament, body_filaments)
     placements = placements or plate_positions(built, bed_center, row_width)
-    meshes = "".join(_mesh_object(i + 1, part.mesh) for i, part in enumerate(parts))
+    meshes = "".join(_mesh_object(volume.number, volume.mesh) for own in volumes for volume in own)
     files = {
         "[Content_Types].xml": (
             f'{HEADER}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -165,10 +214,10 @@ def lamp_3mf(built: Built, filament: int, bed_center: tuple, app_version: str, r
             '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>\n'
         ),
         "_rels/.rels": _relationships("/3D/3dmodel.model"),
-        "3D/3dmodel.model": _root_model(len(parts), placements, app_version),
+        "3D/3dmodel.model": _root_model(volumes, placements, app_version),
         "3D/_rels/3dmodel.model.rels": _relationships(OBJECTS_PATH),
         OBJECTS_PATH[1:]: f'{HEADER}<model {NAMESPACES}><metadata name="BambuStudio:3mfVersion">1</metadata><resources>{meshes}</resources><build/></model>\n',
-        "Metadata/model_settings.config": _model_settings(parts, filament),
+        "Metadata/model_settings.config": _model_settings(parts, volumes),
     }
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:

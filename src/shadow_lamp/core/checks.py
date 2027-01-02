@@ -15,7 +15,12 @@ from .walls import FEATURE_HALF, Shape, is_faint
 LINES_PER_THIN_LIMIT = 2  # a line narrower than two nozzle lines prints as a single line: weak, easily snapped
 LINES_PER_STRONG_BAR = 2  # the fix's bar: two lines, for those who would rather have the strength than the fainter line
 WIDTH_STEP = 0.05  # mm; thinnest_width searches in these steps
+THIN_OK_REST = "The lines that do print are wide enough. Others are missing: see Too fine to print."
 ROUND = 2  # decimals for widths sent to the page
+# How long a lost line is on the wall, as a share of the lit area's width. The tip of a crescent stays under these.
+LOST_PIECE = 0.04  # shorter pieces are rounded-off corners
+LOST_LINE = 0.08  # one piece this long is missed
+LOST_IN_ALL = 0.15  # and so is a line cut into short pieces by the corners of a round lamp
 
 
 def thinnest_width(section: CrossSection, limit: float) -> float | None:
@@ -128,6 +133,45 @@ def _faint_check(walls: list, emitter_size: float) -> dict:
                 "items": items, "fix": fix}
     text = _shown_text(sum(len(wall.islands) for _, wall, _ in walls), dropped)
     return {"id": "faint", "title": "Faint pieces", "status": "ok", "count": 0, "text": text, "items": [], "fix": None}
+
+
+def lost_pieces(parts: list, wall_point, lit_width: float) -> list:
+    """(middle (u, z), length on the wall as a share of `lit_width`) of every lost part that is more than a corner."""
+    found = []
+    for part in parts:
+        points = np.concatenate([np.asarray(polygon) for polygon in part.to_polygons()])
+        x, y = wall_point(points[:, 0], points[:, 1])
+        share = float(np.hypot(np.ptp(x), np.ptp(y))) / lit_width
+        if share >= LOST_PIECE:
+            found.append((_center(part), share))
+    return found
+
+
+def with_lost(checks: list, pieces: list) -> list:
+    """The checks, and one more when lines of the picture are left out: the thin-line check then speaks only of what is printed.
+
+    `pieces`: (item to highlight, length share) of all walls.
+    """
+    if max((share for _, share in pieces), default=0.0) < LOST_LINE and sum(share for _, share in pieces) < LOST_IN_ALL:
+        return checks
+    items = [item for item, _ in pieces]
+    places = "1 place" if len(items) == 1 else f"{len(items)} places"
+    text = (f"Details of your picture will be missing from the shadow in {places}: dark lines too thin to print disappear, and very narrow light gaps close."
+            " Press Show me, then widen those lines or gaps in your original picture and open it again.")
+    lost = {"id": "lost", "title": "Too fine to print", "status": "warn", "count": len(items), "text": text, "items": items, "fix": None}
+    told = [{**check, "text": THIN_OK_REST} if check["id"] == "thin" and check["status"] == "ok" else check for check in checks]
+    return [*told, lost]
+
+
+def lost_before_tracing(lines: list, lit_width: float) -> list:
+    """What `with_lost` takes, from `hairlines.vanished_lines`: they are on no wall, so only the room wall can show them."""
+    return [({"wall": [round(x, 1), round(y, 1)]}, length / lit_width) for (x, y), length in lines if length >= LOST_PIECE * lit_width]
+
+
+def lost_in_panels(walls: list, lit_width: float) -> list:
+    """What `with_lost` takes, for the folding lamps; `walls` as in wall_checks."""
+    return [(_item(shape, i, offset, spot), share) for i, (shape, wall, offset) in enumerate(walls)
+            for spot, share in lost_pieces(wall.lost, shape.wall_point, lit_width)]
 
 
 def wall_checks(walls: list, nozzle: float, bar_width: float, emitter_size: float, loose: list | None = None) -> list:

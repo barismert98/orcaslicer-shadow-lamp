@@ -15,7 +15,7 @@ from manifold3d import CrossSection, JoinType
 
 from .contours import trace
 from .optics import LED_HEIGHT, LIGHT_HEIGHTS, penumbra
-from .outline import clean_section, thin_parts, union_all
+from .outline import clean_section, lost_parts, thin_parts, traced_section, union_all
 
 GRID_MM = 0.05
 BASE_THICKNESS = 2.4  # slim: a 0.9 mm floor under the 1.5 mm groove
@@ -29,6 +29,8 @@ SPECK_AREA = 0.5  # mm²
 BAR_WIDTH = 0.8  # vertical bars: on the wall only about 3x wider, as thin radial lines
 BAR_OVERLAP = 0.2
 MAX_ROUNDS = 6
+LIT_INSET = 0.2  # from the solid foot and band: along them cleaning rounds the outline, which is no loss
+LIT_WINDOW_POINTS = 41  # along the lit area's edge on one panel, which is a curve
 LED_PLANE_MARGIN = 0.5  # a bar's wall length is measured to just below the LED plane
 
 
@@ -48,6 +50,7 @@ class WallOutline:
     bars: list = dataclass_field(default_factory=list)  # (bar, spot): spot is (u, z) of what it holds
     dropped: list = dataclass_field(default_factory=list)  # faint pieces and crumbs left out
     unjoined: list = dataclass_field(default_factory=list)  # pieces connect() could not join: each would come off
+    lost: list = dataclass_field(default_factory=list)  # what of the picture is too thin to print (see checks.with_lost)
 
 
 @dataclass(frozen=True)
@@ -124,6 +127,14 @@ def face_window(shape: Shape) -> CrossSection:
         _box(-half, -face, band_left, shape.top),
         _box(face, half, band_right, shape.top),
     ])
+
+
+def lit_window(shape: Shape) -> CrossSection:
+    """Where the panel shows the picture: between the solid foot and the solid band, inside the printed face."""
+    half = shape.half_width if shape.face_half_width is None else min(shape.face_half_width, shape.half_width)
+    u = np.linspace(-half, half, LIT_WINDOW_POINTS)
+    top, bottom = np.broadcast_to(shape.frame_height(u), u.shape) - LIT_INSET, STRIP_TOP + LIT_INSET
+    return CrossSection([np.concatenate([[(-half, bottom), (half, bottom)], np.column_stack((u, top))[::-1]])])
 
 
 def _to_wall(shape: Shape, loops: list, rows: int) -> list:
@@ -267,10 +278,11 @@ def wall_outline(shape: Shape, darkness: np.ndarray, level: float, solids: tuple
     loops = _to_wall(shape, trace(darkness, level, GRID_MM), darkness.shape[0])
     window = face_window(shape)  # so one piece here is one piece in the print
     cleaned = union_all([clean_section(loops, FEATURE_HALF, SPECK_AREA, window), *solids])
+    lost = lost_parts(traced_section(loops, window), cleaned, lit_window(shape))
     cleanup = shape.cleanup
     if cleanup.min_line:
         cleaned = thicken(cleaned, cleanup.min_line) ^ window
-    report = WallOutline(CrossSection())
+    report = WallOutline(CrossSection(), lost=lost)
     if cleanup.faint_emitter:
         cleaned, report.dropped = _drop_faint(shape, cleaned, cleanup.faint_emitter)
     joined, pieces = connect(shape, cleaned, darkness, report)

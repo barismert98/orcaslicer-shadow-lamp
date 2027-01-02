@@ -11,11 +11,17 @@ from manifold3d import Manifold
 
 from .box import (
     BACK_THICKNESS, BOX_SHAPE, EMITTER_MM, PART_NAMES, WALL_IDS, BoxOptions, box_checks, box_options_from, box_sections, box_solids,
-    crop_pixel_mm, flat_view, make_box, shadow_loops,
+    crop_pixel_mm, flat_view, handle_shadow_cm, lead_length_cm, make_box, picture_notices, picture_on_wall, shadow_loops,
 )
-from .checks import wall_checks
+from .checks import lost_before_tracing, lost_in_panels, wall_checks, with_lost
 from .fit import fit_report
+from .front import (
+    BEZEL, COLLAR, FRONT_PART_NAMES, NO_PHOTO, PANEL, PANEL_LAYER, FrontSpec, bezel_solid, collar_solid, front_sizes, front_spec, lit_preview,
+    panel_bodies, panel_mesh, parse_front, solid_arrays,
+)
+from .hairlines import vanished_lines
 from .image import darkness_field, gaussian_blur
+from .lithophane.color import COLOR_LAYER_HEIGHT
 from .optics import DEFAULT_LAMP, DEFAULT_LIGHT_HEIGHT, FRAME_RADIUS, LAMPS, LIGHT_HEIGHTS, Lamp, edge_brightness, penumbra
 from .panels import facet_shape, folding_strip, loose_pieces, outer_half_width, panel_pitch, piece_ranges
 from .parts import DEFAULT_KIT_WINDOW_MM, KIT_WINDOWS_MM, base_solid, kit_cap_solid, outer_radius
@@ -48,6 +54,8 @@ MAX_LAMP_SHIFT_SHARE = 0.2  # of the picture's long side; further out, too much 
 # dropping them, as a classic wall generator can.
 SOLID = {"sparse_infill_density": "100%"}
 PANEL_SETTINGS = {**SOLID, "wall_generator": "arachne"}
+PHOTO_SETTINGS = {**PANEL_SETTINGS, "layer_height": f"{PANEL_LAYER:g}", "enable_support": "0"}  # its tones are thicknesses: fine layers draw more of them
+COLOR_PHOTO_SETTINGS = {**PHOTO_SETTINGS, "layer_height": f"{COLOR_LAYER_HEIGHT:g}"}  # the color bands are whole layers of this height
 
 LOW_RESOLUTION = "Low resolution picture: the shadow's outline will look soft. A picture of 600 px or more works best."
 LIGHT_LAMP_SPOT = "The lamp sits on a light part of the picture, so its own dark spot will show. Drag a dark part of the picture under it."
@@ -56,9 +64,9 @@ COVERED = "About {share:.0%} of the picture's outline is hidden by the lamp's bo
 COVERED_WAY_OUT = "In a wider shadow the lamp hides less."
 COVERED_CROP = "No spot keeps the whole picture in the light: with the lamp moved aside, about {share:.0%} of its dark parts stay outside."
 BAD_SIZE = "The picture data did not arrive complete. Pick the image again."
-NOT_A_NUMBER = "One of the settings is not a number. Set the shadow cutoff again."
+NOT_A_NUMBER = "What counts as dark is not a number. Set its slider again."
 OUT_OF_SIZE = "The shadow can be between {low} and {high} cm wide with the light {height:g} mm from the wall."
-HANDLE_SHADOW = "The LED handle can cast an extra shadow below the box."
+HANDLE_SHADOW = "Not drawn: the LED handle darkens a wedge straight below the box, about {width} cm wide at the lower edge. Keep that part of the picture plain or dark."
 LOOSE_PIECES = "{count} of the strip would come off when printed or folded. See Floating parts in the checks."
 
 
@@ -84,6 +92,8 @@ class Request:
     frame: str = "circle"
     pieces: int = 1  # the strip is cut at corners into this many, for plates it does not fit in one
     box: BoxOptions | None = None  # set exactly when shape is BOX_SHAPE; the kit lamps' settings then mean nothing
+    # A box's photo front; None is the open box. Outside the repr, which names a plate plan's revision.
+    front: FrontSpec | None = dataclasses.field(default=None, repr=False)
 
     @property
     def frame_radius(self) -> float:
@@ -107,6 +117,16 @@ class Part:
     name: str
     mesh: MeshData
     settings: dict = dataclasses.field(default_factory=dict)  # per-object slicer options
+    # Set when the part prints in several filaments: its registered bodies, one per filament. `mesh` is then all of
+    # them together, which is what the plate's planner measures.
+    bodies: tuple = ()
+
+
+@dataclasses.dataclass(frozen=True)
+class Body:
+    """One filament's share of a part, in the part's own coordinates."""
+    name: str  # also what the 3MF writer finds its filament by
+    mesh: MeshData
 
 
 @dataclasses.dataclass
@@ -117,10 +137,12 @@ class Built:
 
 
 def _optional_float(value):
-    if value in (None, "", "auto"):
-        return None
-    number = float(value)
-    if not math.isfinite(number):  # it would pass every comparison and blank the picture
+    return None if value in (None, "", "auto") else float(value)
+
+
+def _cutoff(value) -> float | None:
+    number = _optional_float(value)
+    if number is not None and not math.isfinite(number):  # it would pass every comparison and blank the picture
         raise ValueError(NOT_A_NUMBER)
     return number
 
@@ -148,12 +170,20 @@ def request_from(data: dict, decode=bytes) -> Request:
         raise ValueError(BAD_SIZE)
     shared = dict(
         width_px=width, height_px=height, gray=gray, alpha=alpha,
-        threshold=_optional_float(data.get("threshold")), invert=bool(data.get("invert")),
+        threshold=_cutoff(data.get("threshold")), invert=bool(data.get("invert")),
         nozzle_mm=_within(float(data.get("nozzle_mm") or DEFAULT_NOZZLE_MM), NOZZLE_RANGE_MM, "nozzle"),
     )
     if data.get("shape") == BOX_SHAPE:  # before the kit's own settings: a stale one must not refuse a box
-        return Request(**shared, shape=BOX_SHAPE, box=box_options_from(data.get("box"), landscape=width > height))
+        return _box_request(data, shared, decode)
     return _kit_request(data, shared)
+
+
+def _box_request(data: dict, shared: dict, decode) -> Request:
+    options = box_options_from(data.get("box"), landscape=shared["width_px"] > shared["height_px"])
+    front = front_spec(make_box(options), parse_front(data.get("front"), decode))
+    if front is not None:  # the panel hides the light, and the LED shade would only dim it
+        options = dataclasses.replace(options, baffle=False)
+    return Request(**shared, shape=BOX_SHAPE, box=options, front=front)
 
 
 def _kit_request(data: dict, shared: dict) -> Request:
@@ -206,8 +236,13 @@ def to_mesh(solid: Manifold) -> MeshData:
     """Centered on the origin, standing on z = 0, as the 3MF places it."""
     left, front, low, right, back, _ = solid.bounding_box()
     placed = solid.translate((-(left + right) / 2, -(front + back) / 2, -low))
-    mesh = placed.to_mesh()
-    return MeshData(np.asarray(mesh.vert_properties, dtype=float)[:, :3], np.asarray(mesh.tri_verts, dtype=np.int64))
+    return MeshData(*solid_arrays(placed))
+
+
+def joined_mesh(meshes: list) -> MeshData:
+    """Several meshes as one list of triangles, each still a closed solid of its own."""
+    starts = np.cumsum([0, *(len(mesh.vertices) for mesh in meshes[:-1])])
+    return MeshData(np.concatenate([mesh.vertices for mesh in meshes]), np.concatenate([mesh.triangles + start for mesh, start in zip(meshes, starts)]))
 
 
 def _fields(request: Request) -> tuple:
@@ -246,6 +281,12 @@ def _frame(request: Request, size_mm: tuple, lamp_at: tuple):
     distance, rect = rectangle_frame(size_mm, lamp_at)
     farthest = min(limit, float(np.max(np.hypot([rect[0], rect[2]], [rect[1], rect[3]]))))
     return (lambda direction: np.minimum(distance(direction), limit)), {"kind": "rectangle", "rect": [round(v, 1) for v in rect]}, farthest
+
+
+def _picture_shows(x: np.ndarray, y: np.ndarray, hidden: float, reach_mm: float, lit) -> np.ndarray:
+    """Where the room wall shows the picture: outside the lamp's own disc, inside the lit area."""
+    distance = np.hypot(x, y)
+    return (distance > hidden) & (distance <= reach_mm if lit is None else lit(x, y))
 
 
 def _panels(request: Request, sample, level: float, frame) -> list:
@@ -383,18 +424,42 @@ def build_box(request: Request, with_parts: bool = True) -> Built:
     smooth = gaussian_blur(darkness, SMOOTHING_MM / pixel_mm)
     # The frame reaches the outer edge of the last pixels, half a pixel past their centers, where the sampler reads light.
     bordered = np.pad(smooth, 1, mode="edge")
-    sections = box_sections(box, sampler(bordered, pixel_mm, (0.0, 0.0)), level)
+    sections = box_sections(box, sampler(bordered, pixel_mm, (0.0, 0.0)), level, request.box.min_line_mm)
+    kept = smooth > level
+    vanished = vanished_lines(darkness, kept, level, pixel_mm, lambda x, y: picture_on_wall(box, x, y))
     preview = {
         "shape": BOX_SHAPE, "frame_half": [round(v, 2) for v in box.frame_half], "box_half": [round(v, 2) for v in box.back_half],
         "picture_size": [round(request.width_px * pixel_mm, 1), round(request.height_px * pixel_mm, 1)],
-        "box": dataclasses.asdict(request.box), "led_height": round(box.led_height, 1),
+        "box": dataclasses.asdict(request.box), "led_height": round(box.led_height, 1), "lead_cm": lead_length_cm(box),
         "led_from_back": round(box.led_height - BACK_THICKNESS, 1), "penumbra_mm": round(EMITTER_MM * (box.magnification - 1), 1),
-        "loops": shadow_loops(box, sections), "part_view": flat_view(box, sections), "note": HANDLE_SHADOW,
-        "picture_checks": _picture_checks(request), "checks": box_checks(sections, request.nozzle_mm),
+        "loops": shadow_loops(box, sections), "part_view": flat_view(box, sections), "note": HANDLE_SHADOW.format(width=handle_shadow_cm(box)),
+        "picture_checks": _picture_checks(request) + picture_notices(box, kept, pixel_mm), "checks": box_checks(box, sections, request.nozzle_mm, vanished),
     }
+    if request.front is not None:
+        preview["front"] = _front_view(request.front)
     solids = box_solids(box, sections, request.box.baffle) if with_parts else {}
     parts = [Part(PART_NAMES[name], to_mesh(solid), PANEL_SETTINGS if name in WALL_IDS else SOLID) for name, solid in solids.items()]
+    if with_parts and request.front is not None:
+        parts += _front_parts(box, request.front)
     return Built(parts=parts, preview=preview, warnings=[])
+
+
+def _front_view(front: FrontSpec) -> dict:
+    """What the page shows of the front: its sizes, and the lit photo once there is one."""
+    sizes = {name: [round(side, 1) for side in size] if isinstance(size, tuple) else round(size, 1) for name, size in front_sizes(front).items()}
+    return {"mode": front.mode, "sizes": sizes, "photo": front.photo_digest, "lit": None if front.photo is None else lit_preview(front.photo, front)}
+
+
+def _front_parts(box, front: FrontSpec) -> list:
+    if front.photo is None:
+        raise ValueError(NO_PHOTO)
+    solids = [Part(FRONT_PART_NAMES[name], to_mesh(make(box, front)), SOLID) for name, make in ((COLLAR, collar_solid), (BEZEL, bezel_solid))]
+    return [*solids, _color_panel(front) if front.is_color else Part(FRONT_PART_NAMES[PANEL], MeshData(*panel_mesh(front.photo, front)), PHOTO_SETTINGS)]
+
+
+def _color_panel(front: FrontSpec) -> Part:
+    bodies = tuple(Body(name, MeshData(*arrays)) for name, arrays in panel_bodies(front.photo, front).items())
+    return Part(FRONT_PART_NAMES[PANEL], joined_mesh([body.mesh for body in bodies]), COLOR_PHOTO_SETTINGS, bodies)
 
 
 def build(request: Request, with_parts: bool = True) -> Built:
@@ -424,7 +489,9 @@ def build(request: Request, with_parts: bool = True) -> Built:
     loose = None if strip is None else loose_pieces(strip, request.lamp)  # nothing of 1 mm³ or more ships unreported
     warnings = [_loose_warning(loose)] if loose else []
     preview["picture_checks"] = _picture_checks(request) + _lamp_checks(request, mask, pixel_mm, lamp, dark_spot)
-    preview["checks"] = wall_checks(panels, request.nozzle_mm, request.bar_width, request.window_mm, loose)
+    vanished = vanished_lines(darkness, mask, level, pixel_mm, lambda x, y: _picture_shows(x, y, hidden, frame_radius, lit), lamp)
+    lost = lost_in_panels(panels, 2 * frame_radius) + lost_before_tracing(vanished, 2 * frame_radius)
+    preview["checks"] = with_lost(wall_checks(panels, request.nozzle_mm, request.bar_width, request.window_mm, loose), lost)
     preview["part_view"] = _part_view(panels, request.lamp)
     return Built(parts=_solids(request, strip, outlines) if with_parts else [], preview=preview, warnings=warnings)
 

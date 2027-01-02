@@ -1,32 +1,27 @@
-### What it does
+<p align="center"><img src="branding/logo-320.png" width="96" alt="Shadow Lamp logo"></p>
 
-Shadow Lamp cuts your design into folding panels that surround an LED. The openings follow the light rays to project a larger image onto the wall. The plugin builds the base, cap, and panels and provides an assembly guide for your design.
+# Shadow Lamp
 
-Pick **Box** to build a rectangular lamp instead: four separate walls stand in a grooved back panel around one small LED.
+![The Shadow Lamp tab with the cat sample. The wall is our simulation.](docs/images/tab.png)
 
-### Quick Start
+Turn a picture into a wall lamp in OrcaSlicer: a small printed lamp that throws your picture onto the wall as a large shadow.
 
-1. Open a PNG, JPG, or SVG. Start with a bold silhouette on a light background. Dark areas become shadow.
-2. Set the shadow width. Drag the picture to position it or try **Auto setup**.
-3. Compare shapes in **On the wall**. Switch to **Difference** to spot details that disappear.
-4. Review thin lines and disconnected pieces. Apply the suggested fixes and check the updated preview.
-5. Pick a filament, select **Add to plate**, and slice the parts. Open **Assembly guide** for folding and mounting instructions.
+Pick a PNG, JPG or SVG, choose one of five shapes, and see the shadow, and what would not print well, before you print.
 
-See [How to Use](docs/HOW_TO_USE.md) for a step-by-step guide, settings reference, and troubleshooting.
+- **Square, hexagon, octagon, round**: one flat strip that folds around Bambu Lab's LED Lamp Kit 001. A round or picture-shaped light.
+- **Box**: four flat walls around one tiny LED, for a rectangular shadow 50 to 100 cm long. Its light is a small soldering job: an LED, a resistor and a USB cable. The tab lists what to buy and the assembly guide shows the circuit, but it does not teach soldering. **New, not yet printed.** Nobody has checked yet whether the 1 mm walls stand firmly in the groove, whether the handle holds the LED, or how the light looks on a wall.
+  The box can also carry a lit photo on its front, in white or in four colors. Nobody has printed a photo front yet.
 
-### Settings and modes
+![The box and its rectangular shadow, simulated. New, not yet printed.](docs/images/tab-box.png)
 
-- **Shape** — Square, hexagon, octagon, round, or box. Check how the panels fit your bed.
-- **Box** — Set the inside width and height (60 to 200 mm), the depth (40 to 100 mm), and a shadow 50, 70, or 100 cm long. The LED baffle is optional. Large boxes take several plates; add and print them one at a time. Auto setup and the fit score cover the folding shapes only.
-- **Light** — Choose 30 or 60 mm from the wall. The 5 mm window gives a sharper, dimmer image than the 8 mm window.
-- **Test lamp** — Print a pattern of lines, arcs, and dots to see what your setup can resolve.
+On [Shadow Lamp's Orca Cloud page](https://cloud.orcaslicer.com/app/plugins/shared-plugins/30ea1633-52bd-438b-82a2-9fc95b628760), press **Subscribe**, sign in to OrcaSlicer 2.5.0 or later with the same account, then activate the plugin on the Plugins tab.
 
-### Requirements and limitations
+Version 1.0.1 was tested with OrcaSlicer 2.5.5 on Windows. Adding to the plate in one click works on Windows; elsewhere the tab shows the file to import.
 
-Use OrcaSlicer 2.5.0 or later and Windows for one-click plate loading. The folding design uses Bambu Lab LED Lamp Kit 001, a 5 V supply, and two mounting screws. The box uses one bare 0603 or 0805 chip LED with a matching resistor or driver on a low-voltage supply, and two mounting screws.
+Your first lamp step by step, what each setting does, and what has been printed and checked are in [docs/PLUGIN.md](docs/PLUGIN.md).
 
-The preview and fit score are simulations. Real-wall performance is unverified. Try the test lamp before committing to fine detail.
+[How to Use](docs/HOW_TO_USE.md) is a short guide with screenshots.
 
-### License
+The wall view and the fit score are our own simulation. No Shadow Lamp has been measured on a real wall yet.
 
-GPL-3.0-or-later.
+Free and open source, GPL-3.0-or-later. Everything runs on your computer; no picture is uploaded.
