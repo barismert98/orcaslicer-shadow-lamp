@@ -20,8 +20,6 @@ Version 1.0.1 was tested with OrcaSlicer 2.5.5 on Windows. Adding to the plate i
 
 Your first lamp step by step, what each setting does, and what has been printed and checked are in [docs/PLUGIN.md](docs/PLUGIN.md).
 
-[How to Use](docs/HOW_TO_USE.md) is a short guide with screenshots.
-
 The wall view and the fit score are our own simulation. No Shadow Lamp has been measured on a real wall yet.
 
 Free and open source, GPL-3.0-or-later. Everything runs on your computer; no picture is uploaded.

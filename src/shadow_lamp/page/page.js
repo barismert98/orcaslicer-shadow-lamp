@@ -427,7 +427,8 @@ function showNumbers(p) {
   el("fit_score").textContent = Math.round(fit.score * 100) + "%"; el("fit_score").className = state.photo ? "doubt" : ""; el("fit_word").textContent = state.photo ? "Of its dark and light areas, not of the photo" : fitWord(fit.score);
   el("edge_length").textContent = fit.edge_word; el("edge_length").title = "Outline length: " + fmt(fit.edge_length, 1) + " picture widths";
   el("edge_advice").textContent = state.photo ? "" : fit.edge_advice;
-  el("shadow_width").textContent = inUnit(size.circle_cm);
+  var widthCm = p.frame && p.frame.kind === "rectangle" ? tenths((p.frame.rect[2] - p.frame.rect[0]) / 10) : size.circle_cm;
+  el("shadow_width").textContent = inUnit(widthCm);
   el("lamp_width").textContent = state.unit === "in" ? fmt(size.lamp_mm / 10 / CM_PER_INCH, 1) + " in" : fmt(size.lamp_mm / 10, 1) + " cm";
   el("reach").textContent = fmt(size.reach, 1) + " x the lamp";
   el("edge_light").textContent = roomWord(size.edge_light);
